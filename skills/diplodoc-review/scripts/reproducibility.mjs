@@ -281,6 +281,11 @@ export function checkBaseline(result, baseline) {
         'Audit profile changed; reuse the saved required units/queries or explicitly --recalibrate.',
     );
 
+    requireValue(
+        previous.scenario_hash === undefined || previous.scenario_hash === current.scenario_hash,
+        'Scenario inventory changed; reuse the saved requirements or explicitly --recalibrate.',
+    );
+
     for (const group of SOURCE_GROUPS) {
         requireValue(
             ledgerHash(previous.sources[group].map(({path}) => path)) ===

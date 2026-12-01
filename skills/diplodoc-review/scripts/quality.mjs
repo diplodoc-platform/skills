@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {pathToFileURL} from 'node:url';
 
+import {measureAnswerability} from './answerability.mjs';
 import {compareText, loadJson, loadLedger, roundScore, summarize} from './measure.mjs';
 import {buildReproducibility, checkBaseline} from './reproducibility.mjs';
 
@@ -445,6 +446,7 @@ export function prepareQuality(
     const reportScope = data.audit?.report_scope ?? data.scope;
     const text = (english, russian) => (reportLanguage === 'ru' ? russian : english);
     const result = summarize(data, retrieval);
+    const answerability = measureAnswerability(data.scenarios, data.facts);
     const expected = data.facts.filter((row) => row.expected !== false);
     const verified = expected.filter((row) => row.status !== 'UNKNOWN');
     const conditions = expected.filter((row) => row.condition);
@@ -596,6 +598,12 @@ export function prepareQuality(
             : [],
     };
 
+    const profile = buildReproducibility(data, measurements, result.retrieval?.protocol ?? null);
+
+    if (answerability) {
+        profile.scenario_hash = answerability.definition_hash;
+    }
+
     return {
         schema_version: 1,
         report_language: reportLanguage,
@@ -605,7 +613,8 @@ export function prepareQuality(
         revisions: data.revisions ?? {},
         ledger_sha256: result.ledger_sha256,
         retrieval_protocol: result.retrieval?.protocol ?? null,
-        profile: buildReproducibility(data, measurements, result.retrieval?.protocol ?? null),
+        profile,
+        ...(answerability ? {answerability} : {}),
         explanation: excerpt(
             data.explanation ??
                 text(
