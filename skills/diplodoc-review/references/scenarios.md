@@ -1,7 +1,7 @@
 # Scenario answerability (DA)
 
 DA measures whether documentation supplies the information needed for a
-specific reader task. In `dqs-v3`, DA gives each registered task equal weight
+specific reader task. DA gives each registered task equal weight
 and contributes up to 15 points of penalty. FCR measures coverage of the
 scoped public product facts.
 
@@ -41,7 +41,7 @@ defining the scope, before checking for defects.
 
 ## Ledger and replay
 
-Register the `scenarios` array in the audit ledger for a full `dqs-v3` score.
+Register the `scenarios` array in the audit ledger to calculate DSQ.
 In short reviews the same task and evidence rules work without a numeric
 score or a ledger.
 

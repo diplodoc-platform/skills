@@ -289,7 +289,7 @@ export function checkBaseline(result, baseline) {
 
     requireValue(
         baseline.assessment?.scoring_version === scoringVersion,
-        'DSQ scoring version changed; choose the saved --scoring-version or explicitly --recalibrate.',
+        'DSQ calculation changed. Use --replay to reproduce an older calculation or --recalibrate to accept a new baseline.',
     );
     requireValue(
         previous.version === current.version && previous.inventory_hash === current.inventory_hash,

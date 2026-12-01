@@ -15,8 +15,8 @@ Produce reproducible measurements over an explicit, bounded inventory.
 Keep verified product behavior, document claims, retrieval and execution
 observations separate. Metrics and DSQ describe that sample, not automatically
 the whole project. Inventory size follows the product and scope; fixed metric
-weights apply to proportions, not the number of findings. Report the score as
-**DSQ**, without a version suffix. Display the score with two decimal places.
+weights apply to proportions, not the number of findings. Report **DSQ** with
+two decimal places.
 Use the same metric rules across products and select tasks and evidence for the
 audited audience and product scope.
 
@@ -75,9 +75,9 @@ comparing results; no other reference is required for routine measurement.
    diagnostics and compare source promises with target content for LHR-S.
    Missing queries or inventories are preparation work, not blockers.
 4. **Check completion.** Run `scripts/quality.mjs` for JSON and per-metric
-   completion. In `dqs-v3`, DSQ and tier require measured FCR and DA. Retain
+   completion. DSQ and tier require measured FCR and DA. Retain
    measurements, findings and blockers with `dqs: null` and `tier: null` when
-   either is unmeasured. Use the saved scoring version for historical replay.
+   either is unmeasured.
    Finish every `not_run`/`partial` check or record a concrete constraint with
    evidence in `audit.blockers`. Exit 3 means unfinished work. Unknown applicable
    items get maximum penalties. Use an empty example or link inventory only

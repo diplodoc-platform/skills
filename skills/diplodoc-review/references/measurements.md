@@ -72,16 +72,14 @@ retrieval with no correct or unverified facts makes Recall/TTC inapplicable.
 `measured_weight` counts facets with observed values; `complete_weight` counts
 facets whose applicable inventory has been checked, including N/A. Always give
 `dqs` (DSQ) and `tier` in full mode, alongside per-metric `completion` and
-checked/eligible counts. `dqs-v3` is the default scoring version. When FCR or DA
-is unmeasured, both score and tier are null. Measured FCR or DA with zero fully
+checked/eligible counts. When FCR or DA is unmeasured, both score and tier
+are null. Measured FCR or DA with zero fully
 correct results can still contribute to a score. Show the DA range and label
 DSQ and tier provisional when the audit is incomplete or blocked. DA coverage
 counts checked requirements across tasks. Its value gives every registered
 task equal weight, including unresolved tasks in the bounds.
 
-Use `--scoring-version dqs-v2` to reproduce a saved v2 report. Its weights are
-FCR 20, CCR 15 and TTC 10, with the other weights as above and DA outside DSQ.
-Compare score changes on the same scoring version, scenario inventory and scope.
+Compare score changes using the same calculation, scenario inventory and scope.
 Preserve raw counts, found/censored costs and evidence. Outputs remain
 self-reported and conditional on the frozen inventory and annotation accuracy.
 

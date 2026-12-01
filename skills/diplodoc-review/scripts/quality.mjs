@@ -485,7 +485,7 @@ function addAnswerabilityMeasurement(measurements, weights, answerability, text)
 
 function scoringWeights(version) {
     if (!Object.hasOwn(SCORING_WEIGHTS, version)) {
-        throw new Error(`Unknown DSQ scoring version: ${version}`);
+        throw new Error('Invalid DSQ scoring option.');
     }
 
     return SCORING_WEIGHTS[version];
@@ -720,7 +720,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 
         if (values.help) {
             console.log(
-                'Usage: node quality.mjs ledger.json [--retrieval retrieval.json] [--mode full|short] [--baseline .diplodoc-review/quality.json] [--recalibrate] [--replay] [--scoring-version dqs-v2|dqs-v3] [--evidence-limit 3]',
+                'Usage: node quality.mjs ledger.json [--retrieval retrieval.json] [--mode full|short] [--baseline .diplodoc-review/quality.json] [--recalibrate] [--replay] [--evidence-limit 3]',
             );
         } else {
             if (positionals.length !== 1) {

@@ -116,7 +116,7 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
   A convenience choice such as "not requested" is not a blocker. Each affected
   metric needs its own entry; blockers do not remove unknowns from penalties.
 - `scenarios`: frozen reader tasks and requirements referring to fact IDs.
-  Required for a measured DSQ in `dqs-v3`. Short and historical audits may omit
+  Required for a measured DSQ. Short and historical audits may omit
   the inventory. [Scenario answerability](scenarios.md) defines the fields and
   the fixed rules used across documentation types.
 - `facts`: normalized public-fact records. Required fields: `id`, `area`,
@@ -311,7 +311,7 @@ information promise. Do not invent observations merely to fill rates.
 
 `quality.mjs` emits scope/revisions, raw measurements/evidence, recommendations,
 profile hashes and one assessment. Unmeasured FCR or DA leaves DSQ and tier
-null in `dqs-v3`.
+null.
 Recall is correct-only and TTC censors misses at 4000. Lexical diagnostics
 cannot provide BPE costs. Evidence defaults to three problem-first excerpts
 per metric, up to 2000 characters each. Adjust with `--evidence-limit` and retain
