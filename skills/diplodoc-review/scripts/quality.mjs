@@ -430,6 +430,17 @@ function auditCompletion(data, measurements, mode) {
     return {mode, status, checks, remaining};
 }
 
+function profileFields(profile, answerability) {
+    if (!answerability) {
+        return {profile};
+    }
+
+    return {
+        profile: {...profile, scenario_hash: answerability.definition_hash},
+        answerability,
+    };
+}
+
 export function prepareQuality(
     data,
     retrieval,
@@ -600,10 +611,6 @@ export function prepareQuality(
 
     const profile = buildReproducibility(data, measurements, result.retrieval?.protocol ?? null);
 
-    if (answerability) {
-        profile.scenario_hash = answerability.definition_hash;
-    }
-
     return {
         schema_version: 1,
         report_language: reportLanguage,
@@ -613,8 +620,7 @@ export function prepareQuality(
         revisions: data.revisions ?? {},
         ledger_sha256: result.ledger_sha256,
         retrieval_protocol: result.retrieval?.protocol ?? null,
-        profile,
-        ...(answerability ? {answerability} : {}),
+        ...profileFields(profile, answerability),
         explanation: excerpt(
             data.explanation ??
                 text(
