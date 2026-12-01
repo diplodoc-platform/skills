@@ -10,7 +10,7 @@ acronym alone does not justify substituting another convenient measurement.
 | Name | Possible declared calculation | Required evidence and boundary |
 | --- | --- | --- |
 | FCR, necessary-fact coverage | Covered required facts / all required facts in scope | Independently justified inventory, necessity, stable atomic units and coverage labels. Missing/incorrect/uncertain stay visible. |
-| ERR, erroneous-claim rate | Contradicted extracted claims / all extracted claims | Verified claim extraction and source-based labels. Unsupported is separate; ERR is not automatically `1 - supportedRate`. Unextracted claims limit whole-document inference. |
+| ERR, erroneous-claim rate | Contradicted / verified registered documentation claim occurrences | Register the written occurrences before verification. Report verified/registered and both unresolved and ambiguous occurrences separately; ERR is not automatically `1 - supportedRate`. Unextracted claims limit whole-document inference. |
 | CCR, condition coverage | Covered applicable condition cases / inventoried applicable cases | Explicit condition/exception inventory and a declared unit, such as rule-condition or behavioral case. Mere mention of a condition is insufficient. |
 | Recall, retrieval completeness | Relevant items returned at the declared cutoff / relevant gold items | Query/task, relevance labels, corpus/version, item granularity, cutoff and retrieval protocol. Full-context input does not measure retrieval Recall. |
 | TTC, retrieval cost in this rubric | Declared search time, tokens, calls or steps required to locate needed information | Search boundary and events; separate successful, failed and censored searches. Declare the unit. **Total run tokens are not TTC.** |
@@ -34,7 +34,7 @@ on that inventory's adequacy. Do not change fact granularity to improve a rate.
 Keep facets visible alongside a versioned score; its weights are declared policy,
 not empirically validated effect sizes.
 
-## DSQ
+## DQS
 
 `quality.mjs` applies this declared profile to the audited sample. Rates are
 fractions, and TTC is the median among correct facts found within 4000 BPE tokens.
@@ -42,12 +42,12 @@ Inventory size varies with the product and declared scope; there is no fixed
 contract quota. With equal coverage, 9/10 and 90/100 receive the same penalty.
 Weights stay fixed: never deduct points per raw finding or increase a metric
 weight because a product has more rules. Different proportions, uncertainty
-or retrieval costs may legitimately change DSQ; inventory size alone does not.
+or retrieval costs may legitimately change DQS; inventory size alone does not.
 
 | Metric | Penalty |
 | --- | --- |
 | FCR | `15 × (1 − FCR)` |
-| ERR | `20 × min(1, ERR / 0.20)` |
+| ERR | `P(ERR_max)`, where `P(r) = 20 × min(1, r / 0.20)` |
 | CCR | `10 × (1 − CCR)` |
 | Correct-only Recall@4000 | `10 × (1 − Recall)` |
 | TTC | `5 × clamp((TTC − 1000) / 3000, 0, 1)` |
@@ -55,12 +55,19 @@ or retrieval costs may legitimately change DSQ; inventory size alone does not.
 | LHR-T / LHR-S | `5 × (1 − technical)` / `10 × (1 − semantic)` |
 | DA | `15 × (1 − lower bound of DA)` |
 
-`DSQ=max(0,100−sum(penalties))`. Round the final score to two decimal places;
+`DQS=max(0,100−sum(penalties))`. Round the final score to two decimal places;
 keep raw ratios and penalties exact. Tiers use the unrounded value:
 S ≥95, A ≥85, B ≥70, C ≥55, D <55. There is one conservative score, not a range.
 For a count-based rate with `n` successes, `d` checked and `e` eligible, use
-`n/e` for its penalty. For ERR use `(n+e-d)/e`. Thus only the unknown applicable portion gets
-its maximum penalty. A wholly unmeasured applicable facet gets its full weight.
+`n/e` for its penalty. For ERR, count correct (C), contradicted (F), and
+unresolved (U, including AMBIGUOUS) claims. Observed ERR is `F/(C+F)` when
+any claims were verified. For a complete nonempty census let `N=C+F+U`.
+The bounds `ERR_min=F/N` and `ERR_max=(F+U)/N` represent the possible error
+rates as the unresolved verdicts are settled. In `assessment.metrics.ERR.penalty_breakdown`,
+`confirmed_errors` is `P(ERR_min)` and `uncertainty` is `P(ERR_max)−P(ERR_min)`.
+Apply the cap to each bound before subtracting. A partial or missing census
+gets 20 points by policy. Its total denominator, bounds and breakdown are null.
+A complete empty census is inapplicable, with null bounds and zero penalty. A wholly unmeasured applicable facet gets its full weight.
 TTC gets 5 when no median is available or unknown facts can change its eligible
 population; otherwise use the observed conditional median. Preserve misses as
 censored and count them in Recall. Genuinely inapplicable facets get zero
@@ -71,11 +78,11 @@ retrieval with no correct or unverified facts makes Recall/TTC inapplicable.
 
 `measured_weight` counts facets with observed values; `complete_weight` counts
 facets whose applicable inventory has been checked, including N/A. Always give
-`dqs` (DSQ) and `tier` in full mode, alongside per-metric `completion` and
+`dqs` (DQS) and `tier` in full mode, alongside per-metric `completion` and
 checked/eligible counts. When FCR or DA is unmeasured, both score and tier
 are null. Measured FCR or DA with zero fully
 correct results can still contribute to a score. Show the DA range and label
-DSQ and tier provisional when the audit is incomplete or blocked. DA coverage
+DQS and tier provisional when the audit is incomplete or blocked. DA coverage
 counts checked requirements across tasks. Its value gives every registered
 task equal weight, including unresolved tasks in the bounds.
 
@@ -89,7 +96,9 @@ confirmed gaps and 4.5 points for uncertainty. The total still uses the
 lower bound. Report task outcomes determined and requirements checked as
 separate counts.
 
-Compare score changes using the same calculation, scenario inventory and scope.
+Compare DQS across audits that use the same calculation, claim census protocol,
+scenario inventory and scope. Historical audits using `dqs-v3` applied the same
+weights but counted fact rows for ERR.
 Preserve raw counts, found/censored costs and evidence. Outputs remain
 self-reported and conditional on the frozen inventory and annotation accuracy.
 

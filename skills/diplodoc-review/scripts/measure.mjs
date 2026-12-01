@@ -5,6 +5,8 @@ import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 import {pathToFileURL} from 'node:url';
 
+import {checkClaimRegistration, claimPopulation, CURRENT_SCORING, usesClaimRegistry, validateClaims} from './claims.mjs';
+
 const STATUSES = ['CORRECT', 'MISSING', 'CONTRADICTED', 'AMBIGUOUS', 'UNKNOWN'];
 const KINDS = ['literal', 'schema', 'test', 'runtime', 'manual'];
 const PRIORITIES = ['critical', 'high', 'medium', 'low'];
@@ -133,7 +135,36 @@ export function retrievalSummary(results, budgets) {
     };
 }
 
+export function validateRetrievalFiles(data, files) {
+    if (!data.source_snapshot) {
+        return;
+    }
+
+    const remaining = new Set(data.corpus);
+    const documents = new Map(
+        (data.source_snapshot.documentation ?? []).map(({path, sha256}) => [path, sha256]),
+    );
+    requireValue(remaining.size > 0 && Array.isArray(files), 'Missing retrieval file manifest');
+
+    for (const {path, sha256} of files) {
+        requireValue(
+            remaining.delete(path),
+            `Unexpected or duplicate retrieval file manifest entry: ${path}`,
+        );
+        requireValue(
+            typeof sha256 === 'string' && documents.get(path) === sha256,
+            `Retrieval uses a different source file: ${path}`,
+        );
+    }
+
+    requireValue(
+        remaining.size === 0,
+        `Retrieval file manifest omits: ${[...remaining].join(', ')}`,
+    );
+}
+
 function validateRetrieval(data, retrieval) {
+    validateRetrievalFiles(data, retrieval.protocol?.files);
     const budgets = retrieval.protocol?.budgets;
 
     requireValue(
@@ -387,7 +418,7 @@ export function loadLedger(path) {
     return validateLedger(loadJson(path));
 }
 
-export function summarize(input, retrieval) {
+export function summarize(input, retrieval, scoringVersion = CURRENT_SCORING) {
     const data = validateLedger(input);
     const hash = ledgerHash(data);
 
@@ -404,7 +435,20 @@ export function summarize(input, retrieval) {
 
     const verified = data.facts.filter((row) => row.status !== 'UNKNOWN');
     const expected = verified.filter((row) => row.expected !== false);
-    const documented = verified.filter((row) => ['CORRECT', 'CONTRADICTED'].includes(row.status));
+    const current = usesClaimRegistry(scoringVersion);
+    if (current) {
+        validateClaims(data);
+    }
+    const claims = claimPopulation(data, scoringVersion);
+    const documented = claims.filter((row) => ['CORRECT', 'CONTRADICTED'].includes(row.status));
+    const inventoryStatus = data.claim_inventory?.status ?? 'missing';
+    const claimCoverage = {
+        inventory_status: inventoryStatus,
+        checked: documented.length,
+        registered: claims.length,
+        eligible: inventoryStatus === 'complete' ? claims.length : null,
+        unresolved_registered: claims.length - documented.length,
+    };
     const conditions = expected.filter((row) => row.condition);
     const counts = Object.fromEntries(
         STATUSES.map((status) => [
@@ -441,6 +485,18 @@ export function summarize(input, retrieval) {
         ),
     };
 
+    if (current) {
+        const {eligible, unresolved_registered} = claimCoverage;
+        const contradicted = metrics.ERR.numerator;
+        Object.assign(metrics.ERR, claimCoverage, {
+            lower_bound: eligible > 0 ? contradicted / eligible : null,
+            upper_bound: eligible > 0 ? (contradicted + unresolved_registered) / eligible : null,
+        });
+        if (eligible === 0) {
+            metrics.ERR.status = 'not_applicable';
+        }
+    }
+
     if (retrieval) {
         requireValue(
             retrieval.metrics && retrieval.ttc && retrieval.protocol,
@@ -463,8 +519,9 @@ export function summarize(input, retrieval) {
 
     const groups = new Map();
 
-    for (const row of data.facts.filter((row) =>
-        ['CONTRADICTED', 'MISSING', 'AMBIGUOUS'].includes(row.status),
+    const findings = current ? findingRows(data) : data.facts;
+    for (const row of findings.filter((row) =>
+        ['CONTRADICTED', 'MISSING', 'AMBIGUOUS'].includes(row.status) || row.unresolved_claim,
     )) {
         const key = row.problem_id || row.id;
 
@@ -486,11 +543,14 @@ export function summarize(input, retrieval) {
         ledger_sha256: hash,
         scope: data.scope,
         revisions: data.revisions ?? {},
-        unit: 'Normalized public facts; additional documented claims can set expected=false',
+        ...(current ? {scoring_version: scoringVersion} : {}),
+        unit: current ? 'Normalized public facts for FCR/CCR; registered documentation claim occurrences for ERR'
+            : 'Normalized public facts; additional documented claims can set expected=false',
         metrics,
         counts,
         annotation_kinds: annotationKinds,
         coverage: {
+            ...(current ? {claims: claimCoverage} : {}),
             examples: {checked: tested.length, discovered: examples.length},
             links: {checked: checked.length, discovered: links.length},
             semantic_links: {
@@ -509,6 +569,16 @@ export function summarize(input, retrieval) {
         limitation:
             'Arithmetic is deterministic given supplied annotations. This script does not establish their truth, necessity, completeness, or causal effect on agents.',
     };
+}
+
+function findingRows(data) {
+    return [...data.facts, ...(data.claims ?? []).map((row) => ({
+        ...row,
+        id: 'claim:' + row.id,
+        unresolved_claim: row.status === 'UNKNOWN',
+        documentation: [row.source],
+        product: row.verification.evidence,
+    }))];
 }
 
 const escapeCell = (value) =>
@@ -576,6 +646,19 @@ export function renderMarkdown(result, maxFindings = 5) {
         `Execution coverage: ${result.coverage.examples.checked}/${result.coverage.examples.discovered} examples; technical-link coverage: ${result.coverage.links.checked}/${result.coverage.links.discovered}; semantic-link coverage: ${result.coverage.semantic_links.checked}/${result.coverage.semantic_links.discovered} applicable occurrences. Ambiguous: ${result.counts.AMBIGUOUS}; unknown: ${result.counts.UNKNOWN}.`,
     );
 
+    if (result.coverage.claims) {
+        const {inventory_status, checked, registered, eligible, unresolved_registered} = result.coverage.claims;
+        lines.push('', `ERR claim inventory: ${inventory_status}. Verified ${checked}/${registered} registered occurrences; unresolved: ${unresolved_registered}; total eligible: ${eligible ?? 'unknown'}.`);
+        const {lower_bound, upper_bound} = result.metrics.ERR;
+        if (eligible === null) {
+            lines.push('Full-population ERR bounds are unavailable because the total eligible population is unknown.');
+        } else if (eligible === 0) {
+            lines.push('Full-population ERR bounds are inapplicable because the complete inventory contains no eligible claims.');
+        } else {
+            lines.push(`Full-population ERR bounds: [${(100 * lower_bound).toFixed(2)}%, ${(100 * upper_bound).toFixed(2)}%].`);
+        }
+    }
+
     const selected = prioritize(result.findings).slice(0, maxFindings);
 
     if (selected.length) {
@@ -594,8 +677,8 @@ export function renderMarkdown(result, maxFindings = 5) {
     return lines.join('\n') + '\n';
 }
 
-export function renderReport(data, retrieval, maxFindings = 5) {
-    const result = summarize(data, retrieval);
+export function renderReport(data, retrieval, maxFindings = 5, scoringVersion = CURRENT_SCORING) {
+    const result = summarize(data, retrieval, scoringVersion);
     const compact = renderMarkdown(result, 0).trimEnd().split('\n');
     const metrics = compact.slice(
         compact.findIndex((line) => line.startsWith('| Metric')),
@@ -634,7 +717,8 @@ export function renderReport(data, retrieval, maxFindings = 5) {
     );
 
     for (const item of result.findings.slice(0, maxFindings)) {
-        const members = data.facts.filter((row) => (row.problem_id || row.id) === item.id);
+        const rows = usesClaimRegistry(scoringVersion) ? findingRows(data) : data.facts;
+        const members = rows.filter((row) => (row.problem_id || row.id) === item.id);
 
         lines.push(
             '',
@@ -652,13 +736,14 @@ export function renderReport(data, retrieval, maxFindings = 5) {
         '',
         '## 5. Method',
         '',
-        'FCR = correct expected / verified expected; ERR = contradicted / (correct + contradicted) documented; CCR = correct expected conditions / verified expected conditions. UNKNOWN is excluded; AMBIGUOUS reduces coverage. EPR = passed / tested examples; LHR-T = valid / technically checked link occurrences; LHR-S = relevant / semantically checked applicable occurrences. Semantic labels require the source promise and target evidence. Exclusions remain in the coverage counts.',
+        ...(usesClaimRegistry(scoringVersion) ? ['Observed ERR counts contradicted / verified registered claim occurrences. For a complete nonempty inventory, the lower and upper ERR bounds count none or all of the unresolved occurrences (UNKNOWN and AMBIGUOUS) as errors and divide by all eligible occurrences.'] : ['Legacy ERR counts contradicted / (correct + contradicted) fact rows.']),
+        'FCR = correct expected / verified expected; CCR = correct expected conditions / verified expected conditions. UNKNOWN is excluded; AMBIGUOUS reduces coverage. EPR = passed / tested examples; LHR-T = valid / technically checked link occurrences; LHR-S = relevant / semantically checked applicable occurrences. Semantic labels require the source promise and target evidence. Exclusions remain in the coverage counts.',
         '',
         retrieval
             ? `Retrieval protocol: ${JSON.stringify(retrieval.protocol)}. TTC percentiles: ${JSON.stringify(result.retrieval.ttc)}.`
             : 'Recall and TTC were not measured.',
         '',
-        'The appendix is a machine-readable replay input. Save its ledger and retrieval objects as JSON, then run measure.mjs ledger.json --retrieval retrieval.json --format report. Rechecking the observations requires the recorded source revisions and original product checks.',
+        `The appendix is a machine-readable replay input. Save the ledger and retrieval objects and run measure.mjs ledger.json --scoring-version ${scoringVersion} --format report, adding --retrieval retrieval.json for recorded search. Rechecking observations requires the recorded revisions and product checks.`,
         '',
         '## 6. Conclusions',
         '',
@@ -685,12 +770,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
                 retrieval: {type: 'string'},
                 format: {type: 'string', default: 'json'},
                 'max-findings': {type: 'string', default: '5'},
+                'scoring-version': {type: 'string', default: CURRENT_SCORING},
+                'claim-registration': {type: 'string'},
             },
         });
 
         if (values.help) {
             console.log(
-                'Usage: node measure.mjs ledger.json [--retrieval retrieval.json] [--format json|markdown|report] [--max-findings 5]',
+                'Usage: node measure.mjs ledger.json [--retrieval retrieval.json] [--format json|markdown|report] [--max-findings 5] [--claim-registration seal.json] [--scoring-version DQS|dqs-v3|dqs-v2]',
             );
         } else {
             requireValue(positionals.length === 1, 'Provide one ledger.json path; see --help');
@@ -701,11 +788,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
 
             const data = loadLedger(positionals[0]);
             const retrieval = values.retrieval ? loadJson(values.retrieval) : undefined;
-            const result = summarize(data, retrieval);
+            const version = values['scoring-version'];
+            if (values['claim-registration']) {
+                requireValue(usesClaimRegistry(version), 'External claim registration requires DQS.');
+                checkClaimRegistration(data, loadJson(values['claim-registration']));
+            }
+            const result = summarize(data, retrieval, version);
 
             process.stdout.write(
                 values.format === 'report'
-                    ? renderReport(data, retrieval, Number(values['max-findings']))
+                    ? renderReport(data, retrieval, Number(values['max-findings']), version)
                     : values.format === 'markdown'
                       ? renderMarkdown(result, Number(values['max-findings']))
                       : JSON.stringify(result, null, 2) + '\n',

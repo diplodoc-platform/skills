@@ -34,6 +34,32 @@ The helper validates structure and consistency; it does not prove semantic truth
 If new evidence contradicts an accepted verdict on unchanged inputs, preserve
 the old artifact and explicitly recalibrate with the correction and its evidence.
 
+### Claim occurrence identity
+
+Keep `claims-draft.json` and `claims-registration.json` alongside the ledger.
+Register before product verification using the two-stage workflow in
+[quantitative-audit.md](quantitative-audit.md#register-and-verify-documentation-claims).
+The guarded quality CLI compares the ledger against the separate
+`.diplodoc-review/claims-registration.json` when present. For another location,
+pass `--claim-registration path/to/seal.json` to quality or measure. A caller
+that stores a trusted digest in its run manifest can use
+`checkClaimRegistration(ledger, savedSeal)` before scoring.
+The SHA-256 seal binds canonical scope, selected source paths and snapshot
+hashes, the inventory declaration and each ID, proposition, source range and
+optional fact link. Reordering rows preserves the seal. A seal checks equality
+with the saved draft; the independently retained run log establishes chronology.
+
+Guarded claim checks take their origin from their source document. The default
+verification dependencies are that document and all product/external inputs.
+Declare additional relevant inputs in `dependencies`, following the source
+manifest rules below. A source change requires registering the corresponding
+new draft before labeling. In a protected comparison every registered claim ID, source range,
+statement and fact link stays fixed, even when a document changes elsewhere.
+Explicit recalibration is required to add/delete an occurrence, revise its
+definition or change the coverage declaration. Preserve the earlier census
+and report additions/removals when comparing those editions.
+A product change can justify a new verdict for the same registered occurrence.
+
 ## Known findings
 
 At the root of the documentation being audited, look for the optional
@@ -151,9 +177,17 @@ changes; changing rankings does not authorize changing unrelated semantic labels
 Keep the accepted ledger/quality together and write quality.next.json before
 replacement. `--recalibrate` is for an explained new registry/scope or corrected
 evidence; it never bypasses input validation. Do not use it to silence a replay error.
-The guard also freezes the DSQ calculation and scenario inventory. Explicitly
+The guard also freezes the DQS calculation and scenario inventory. Explicitly
 recalibrate before accepting a change to either.
-Legacy ledgers retain the same arithmetic with `quality.mjs --replay`, marked
-`guarded:false`; they cannot become a protected baseline. Migrate once by adding
-source_snapshot, units and dependencies without changing verdicts, then explicitly
-accepting that profile. Full mode requires a protected source snapshot.
+New audits report DQS. Preserve historical ledgers and ratings. To repeat a
+historical fact-based calculation, use its recorded identifier, for example
+`quality.mjs ledger.json --replay --scoring-version dqs-v3` (or `dqs-v2`),
+adding the archived retrieval input when present. Replay is arithmetic-only
+and marked `guarded:false`. For the legacy measurement table use
+`measure.mjs ledger.json --scoring-version dqs-v3`. A historical profile
+cannot be promoted through the new-audit CLI. To migrate, retain the old
+artifacts, capture sources, register an independent claim census, verify it,
+then explicitly accept the new profile with `--recalibrate`. Preserve queries,
+units and observations with unchanged evidence. Document the changed ERR
+population before comparing scores across profiles. Full mode requires a
+protected source snapshot.

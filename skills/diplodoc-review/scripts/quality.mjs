@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {pathToFileURL} from 'node:url';
 
+import {checkClaimRegistration, claimPopulation, CURRENT_SCORING, usesClaimRegistry} from './claims.mjs';
 import {measureAnswerability} from './answerability.mjs';
 import {compareText, loadJson, loadLedger, roundScore, summarize} from './measure.mjs';
 import {buildReproducibility, checkBaseline} from './reproducibility.mjs';
@@ -20,10 +21,8 @@ const LEGACY_WEIGHTS = {
     'LHR-T': 5,
     'LHR-S': 10,
 };
-const SCORING_WEIGHTS = {
-    'dqs-v2': LEGACY_WEIGHTS,
-    'dqs-v3': {...LEGACY_WEIGHTS, FCR: 15, CCR: 10, TTC: 5, DA: 15},
-};
+const DA_WEIGHTS = {...LEGACY_WEIGHTS, FCR: 15, CCR: 10, TTC: 5, DA: 15};
+const SCORING_WEIGHTS = {'dqs-v2': LEGACY_WEIGHTS, 'dqs-v3': DA_WEIGHTS, [CURRENT_SCORING]: DA_WEIGHTS};
 
 const checkedLink = (row) => ['VALID', 'BROKEN'].includes(row.status);
 const checkedSemantic = (row) => ['RELEVANT', 'IRRELEVANT'].includes(row.semantic?.status);
@@ -31,10 +30,10 @@ const noApplicableFacts = (facts, population) => facts.length > 0 && population.
 const excerpt = (value) =>
     String(value).length > 2000 ? String(value).slice(0, 1999) + '…' : String(value);
 
-function selectEvidence(rows, limit) {
+function selectEvidence(rows, limit, includeUnknown = false) {
     const problem = (row) =>
         ['CONTRADICTED', 'MISSING', 'AMBIGUOUS', 'FAIL', 'BROKEN'].includes(row.status) ||
-        row.semantic?.status === 'IRRELEVANT';
+        (includeUnknown && row.status === 'UNKNOWN') || row.semantic?.status === 'IRRELEVANT';
 
     return [...rows.filter(problem), ...rows.filter((row) => !problem(row))].slice(0, limit);
 }
@@ -42,7 +41,7 @@ function selectEvidence(rows, limit) {
 function evidenceFor(row, text) {
     if (row.verification) {
         return {
-            source: excerpt(row.documentation[0] ?? row.product ?? row.id),
+            source: excerpt((row.documentation ? row.documentation[0] : row.source) ?? row.product ?? row.id),
             expected: excerpt(row.report?.expected ?? row.statement),
             observed: excerpt(
                 row.report?.observed ?? `${row.status}: ${row.verification.evidence}`,
@@ -178,10 +177,17 @@ function metricCounts(name, input, recall) {
 
     if (name !== 'TTC') {
         return {
+            ...(input.inventory_status ? {
+                inventory_status: input.inventory_status,
+                registered: input.registered,
+                unresolved_registered: input.unresolved_registered,
+                lower_bound: input.lower_bound,
+                upper_bound: input.upper_bound,
+            } : {}),
             numerator: input.numerator,
             denominator: input.denominator,
             eligible: input.eligible,
-            unknown: input.eligible - input.denominator,
+            unknown: input.eligible === null ? null : input.eligible - input.denominator,
         };
     }
 
@@ -225,7 +231,19 @@ function assessMetric(name, input, recall, weight) {
     let penalty = weight;
     let penaltyBreakdown;
 
-    if (input.status === 'not_applicable') {
+    if (name === 'ERR' && input.inventory_status) {
+        if (input.status === 'not_applicable') {
+            penalty = 0;
+            penaltyBreakdown = {confirmed_errors: 0, uncertainty: 0};
+        } else if (input.upper_bound === null) {
+            // An open census has no population denominator for attributing the default charge.
+            penaltyBreakdown = null;
+        } else {
+            penalty = weight * penaltyFraction(name, input.upper_bound);
+            const confirmedErrors = weight * penaltyFraction(name, input.lower_bound);
+            penaltyBreakdown = {confirmed_errors: confirmedErrors, uncertainty: penalty - confirmedErrors};
+        }
+    } else if (input.status === 'not_applicable') {
         penalty = 0;
     } else if (name === 'DA') {
         penalty = weight * penaltyFraction(name, input.lower_bound ?? 0);
@@ -247,7 +265,7 @@ function assessMetric(name, input, recall, weight) {
         ...counts,
         max_penalty: weight,
         penalty,
-        ...(penaltyBreakdown ? {penalty_breakdown: penaltyBreakdown} : {}),
+        ...(penaltyBreakdown !== undefined ? {penalty_breakdown: penaltyBreakdown} : {}),
         explanation: input.explanation,
     };
 }
@@ -295,14 +313,14 @@ function compactText(value) {
     return typeof value === 'string' && /\S/.test(value) && value?.length <= 2000;
 }
 
-function validatePresentation(data) {
+function validatePresentation(data, claims) {
     if (data.audit?.report_scope !== undefined && !compactText(data.audit.report_scope)) {
         throw new Error(
             'audit.report_scope requires nonempty presentation text up to 2000 characters.',
         );
     }
 
-    for (const row of [...data.facts, ...(data.examples ?? []), ...(data.links ?? [])]) {
+    for (const row of [...data.facts, ...claims, ...(data.examples ?? []), ...(data.links ?? [])]) {
         for (const [presentation, fields] of [
             [row.report, ['expected', 'observed', 'problem']],
             [row.semantic?.report, ['expected', 'observed']],
@@ -327,10 +345,10 @@ function validatePresentation(data) {
     }
 }
 
-function recommendationsFor(data) {
+function recommendationsFor(data, claims) {
     const recommendations = [...(data.recommendations ?? [])];
 
-    for (const row of [...data.facts, ...(data.examples ?? []), ...(data.links ?? [])]) {
+    for (const row of [...data.facts, ...claims, ...(data.examples ?? []), ...(data.links ?? [])]) {
         if (!row.recommendation?.trim()) {
             continue;
         }
@@ -377,7 +395,9 @@ function recommendationsFor(data) {
         );
     }
 
-    return recommendations.sort(compareIds);
+    const priority = ['critical', 'high', 'medium', 'low'];
+    return recommendations.sort((a, b) => (claims.length ?
+        priority.indexOf(a.priority) - priority.indexOf(b.priority) : 0) || compareIds(a, b));
 }
 
 function auditBlockers(data, weights) {
@@ -495,7 +515,7 @@ function addAnswerabilityMeasurement(measurements, weights, answerability, text)
 
 function scoringWeights(version) {
     if (!Object.hasOwn(SCORING_WEIGHTS, version)) {
-        throw new Error('Invalid DSQ scoring option.');
+        throw new Error('Invalid DQS scoring option.');
     }
 
     return SCORING_WEIGHTS[version];
@@ -517,30 +537,28 @@ export function prepareQuality(
     retrieval,
     evidenceLimit = 3,
     mode = data.audit?.mode ?? 'full',
-    scoringVersion = 'dqs-v3',
+    scoringVersion = CURRENT_SCORING,
 ) {
     if (!Number.isInteger(evidenceLimit) || evidenceLimit < 1 || evidenceLimit > 100) {
         throw new Error('evidence-limit must be an integer between 1 and 100');
     }
 
-    validatePresentation(data);
+    const current = usesClaimRegistry(scoringVersion);
+    const claimRows = current ? (data.claims ?? []) : [];
+    validatePresentation(data, claimRows);
     const weights = scoringWeights(scoringVersion);
 
     const reportLanguage = new Intl.Locale(data.audit?.report_language ?? 'en').language;
     const reportScope = data.audit?.report_scope ?? data.scope;
     const text = (english, russian) => (reportLanguage === 'ru' ? russian : english);
-    const result = summarize(data, retrieval);
+    const result = summarize(data, retrieval, scoringVersion);
     const answerability = measureAnswerability(data.scenarios, data.facts, {
         legacy: scoringVersion === 'dqs-v2',
     });
     const expected = data.facts.filter((row) => row.expected !== false);
     const verified = expected.filter((row) => row.status !== 'UNKNOWN');
     const conditions = expected.filter((row) => row.condition);
-    const claims = data.facts.filter(
-        (row) =>
-            ['CORRECT', 'CONTRADICTED'].includes(row.status) ||
-            (['UNKNOWN', 'AMBIGUOUS'].includes(row.status) && row.documentation.length > 0),
-    );
+    const claims = claimPopulation(data, scoringVersion);
     const documented = claims.filter((row) => ['CORRECT', 'CONTRADICTED'].includes(row.status));
     const examples = data.examples ?? [];
     const tested = examples.filter((row) => ['PASS', 'FAIL'].includes(row.status));
@@ -562,7 +580,7 @@ export function prepareQuality(
             documented,
             claims.length,
             text('No verified documented claims.', 'Утверждения документации не проверены.'),
-            noApplicableFacts(data.facts, claims),
+            current ? result.metrics.ERR.status === 'not_applicable' : noApplicableFacts(data.facts, claims),
         ),
         CCR: makeRate(
             'CCR',
@@ -602,6 +620,19 @@ export function prepareQuality(
             Array.isArray(data.links) && semanticEligible.length === 0,
         ),
     };
+
+    if (current) {
+        const {inventory_status, registered, eligible, unresolved_registered} = result.coverage.claims;
+        const {lower_bound, upper_bound} = result.metrics.ERR;
+        Object.assign(measurements.ERR, {inventory_status, registered, eligible, unresolved_registered, lower_bound, upper_bound});
+        if (eligible === null) {
+            measurements.ERR.explanation = text(
+                `Claim inventory ${inventory_status}: ${documented.length}/${registered} registered occurrences verified. Total eligible unknown. Register all statements in the declared corpus with claims.mjs before verification.`,
+                `Реестр утверждений: ${inventory_status}. Проверено ${documented.length}/${registered} зарегистрированных вхождений. Общее число неизвестно. До проверки зарегистрируйте все утверждения корпуса через claims.mjs.`,
+            );
+        }
+        measurements.ERR.evidence = selectEvidence(claimRows, evidenceLimit, true).map((row) => evidenceFor(row, text));
+    }
 
     measurements['LHR-S'].evidence = selectEvidence(semantic, evidenceLimit).map((row) => ({
         source: excerpt(row.source),
@@ -686,7 +717,7 @@ export function prepareQuality(
 
     addAnswerabilityMeasurement(measurements, weights, answerability, text);
 
-    const profile = buildReproducibility(data, measurements, result.retrieval?.protocol ?? null);
+    const profile = buildReproducibility(data, measurements, result.retrieval?.protocol ?? null, scoringVersion);
 
     return {
         schema_version: 1,
@@ -706,7 +737,7 @@ export function prepareQuality(
                 ),
         ),
         measurements,
-        recommendations: recommendationsFor(data),
+        recommendations: recommendationsFor(data, claimRows.map((row) => ({...row, id: 'claim:' + row.id}))),
         assessment: mode === 'short' ? null : assessQuality(measurements, scoringVersion, weights),
         completion: auditCompletion(data, measurements, mode, weights),
     };
@@ -724,27 +755,46 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
                 recalibrate: {type: 'boolean'},
                 replay: {type: 'boolean'},
                 'scoring-version': {type: 'string'},
+                'claim-registration': {type: 'string'},
                 'evidence-limit': {type: 'string', default: '3'},
             },
         });
 
         if (values.help) {
             console.log(
-                'Usage: node quality.mjs ledger.json [--retrieval retrieval.json] [--mode full|short] [--baseline .diplodoc-review/quality.json] [--recalibrate] [--replay] [--evidence-limit 3]',
+                'Usage: node quality.mjs ledger.json [--retrieval retrieval.json] [--mode full|short] [--baseline .diplodoc-review/quality.json] [--recalibrate] [--replay] [--claim-registration seal.json] [--scoring-version DQS|dqs-v3|dqs-v2] [--evidence-limit 3]',
             );
         } else {
             if (positionals.length !== 1) {
                 throw new Error('Provide one ledger.json path; see --help');
             }
 
+            const version = values['scoring-version'] ?? CURRENT_SCORING;
+            if (values.replay && !values['scoring-version']) {
+                throw new Error('Replay requires --scoring-version matching the saved assessment (dqs-v2 or dqs-v3 for legacy).');
+            }
+            if (!values.replay && !usesClaimRegistry(version)) {
+                throw new Error('Older profiles require --replay --scoring-version matching the saved calculation.');
+            }
             const data = loadLedger(positionals[0]);
+            const defaultPin = '.diplodoc-review/claims-registration.json';
+            let pin = values['claim-registration'];
+            if (!pin && usesClaimRegistry(version) && existsSync(defaultPin)) {
+                pin = defaultPin;
+            }
+            if (pin) {
+                if (!usesClaimRegistry(version)) {
+                    throw new Error('External claim registration requires DQS.');
+                }
+                checkClaimRegistration(data, loadJson(pin));
+            }
             const retrieval = values.retrieval ? loadJson(values.retrieval) : undefined;
             const result = prepareQuality(
                 data,
                 retrieval,
                 Number(values['evidence-limit']),
                 values.mode,
-                values['scoring-version'] ?? (values.replay ? 'dqs-v2' : undefined),
+                version,
             );
 
             if (result.assessment !== null && !values.replay && !result.profile.guarded) {
