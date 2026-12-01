@@ -151,6 +151,8 @@ changes; changing rankings does not authorize changing unrelated semantic labels
 Keep the accepted ledger/quality together and write quality.next.json before
 replacement. `--recalibrate` is for an explained new registry/scope or corrected
 evidence; it never bypasses input validation. Do not use it to silence a replay error.
+The guard also freezes the DSQ calculation and scenario inventory. Explicitly
+recalibrate before accepting a change to either.
 Legacy ledgers retain the same arithmetic with `quality.mjs --replay`, marked
 `guarded:false`; they cannot become a protected baseline. Migrate once by adding
 source_snapshot, units and dependencies without changing verdicts, then explicitly

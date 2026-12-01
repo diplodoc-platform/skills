@@ -10,7 +10,7 @@ import {buildReproducibility, checkBaseline} from './reproducibility.mjs';
 
 export {checkBaseline} from './reproducibility.mjs';
 
-const WEIGHTS = {
+const LEGACY_WEIGHTS = {
     FCR: 20,
     ERR: 20,
     CCR: 15,
@@ -20,6 +20,11 @@ const WEIGHTS = {
     'LHR-T': 5,
     'LHR-S': 10,
 };
+const SCORING_WEIGHTS = {
+    'dqs-v2': LEGACY_WEIGHTS,
+    'dqs-v3': {...LEGACY_WEIGHTS, FCR: 15, CCR: 10, TTC: 5, DA: 15},
+};
+
 const checkedLink = (row) => ['VALID', 'BROKEN'].includes(row.status);
 const checkedSemantic = (row) => ['RELEVANT', 'IRRELEVANT'].includes(row.semantic?.status);
 const noApplicableFacts = (facts, population) => facts.length > 0 && population.length === 0;
@@ -159,6 +164,16 @@ function tierFor(dqs) {
 }
 
 function metricCounts(name, input, recall) {
+    if (name === 'DA') {
+        return {
+            checked: input.checked,
+            eligible: input.eligible,
+            unknown: input.eligible - input.checked,
+            lower_bound: input.lower_bound,
+            upper_bound: input.upper_bound,
+        };
+    }
+
     if (name !== 'TTC') {
         return {
             numerator: input.numerator,
@@ -183,6 +198,10 @@ function metricCounts(name, input, recall) {
 }
 
 function metricValue(name, input) {
+    if (name === 'DA') {
+        return input.value;
+    }
+
     if (name !== 'TTC') {
         return input.status === 'measured' ? input.numerator / input.denominator : null;
     }
@@ -198,14 +217,15 @@ function metricValue(name, input) {
     return (costs[Math.floor((costs.length - 1) / 2)] + costs[Math.floor(costs.length / 2)]) / 2;
 }
 
-function assessMetric(name, input, recall) {
-    const weight = WEIGHTS[name];
+function assessMetric(name, input, recall, weight) {
     const value = metricValue(name, input);
     const counts = metricCounts(name, input, recall);
     let penalty = weight;
 
     if (input.status === 'not_applicable') {
         penalty = 0;
+    } else if (name === 'DA') {
+        penalty = weight * penaltyFraction(name, input.lower_bound ?? 0);
     } else if (name === 'TTC') {
         if (value !== null && counts.unknown === 0) {
             penalty = weight * penaltyFraction(name, value);
@@ -226,11 +246,11 @@ function assessMetric(name, input, recall) {
     };
 }
 
-function assessQuality(measurements) {
+function assessQuality(measurements, scoringVersion, weights) {
     const metrics = Object.fromEntries(
-        Object.keys(WEIGHTS).map((name) => [
+        Object.entries(weights).map(([name, weight]) => [
             name,
-            assessMetric(name, measurements[name], measurements['Recall@4000']),
+            assessMetric(name, measurements[name], measurements['Recall@4000'], weight),
         ]),
     );
     const values = Object.values(metrics);
@@ -243,13 +263,15 @@ function assessQuality(measurements) {
                 metric.status === 'not_applicable' || (metric.eligible > 0 && metric.unknown === 0),
         )
         .reduce((sum, metric) => sum + metric.max_penalty, 0);
-    const dqs =
-        metrics.FCR.status === 'measured'
-            ? Math.max(0, 100 - values.reduce((sum, metric) => sum + metric.penalty, 0))
-            : null;
+    const requiredMetricsMeasured =
+        metrics.FCR.status === 'measured' &&
+        (metrics.DA === undefined || metrics.DA.status === 'measured');
+    const dqs = requiredMetricsMeasured
+        ? Math.max(0, 100 - values.reduce((sum, metric) => sum + metric.penalty, 0))
+        : null;
 
     return {
-        scoring_version: 'dqs-v2',
+        scoring_version: scoringVersion,
         unknown_policy: 'maximum_penalty',
         dqs: dqs === null ? null : roundScore(dqs),
         tier: dqs === null ? null : tierFor(dqs),
@@ -352,7 +374,7 @@ function recommendationsFor(data) {
     return recommendations.sort(compareIds);
 }
 
-function auditBlockers(data) {
+function auditBlockers(data, weights) {
     const blockers = data.audit?.blockers ?? {};
 
     if (!blockers || typeof blockers !== 'object' || Array.isArray(blockers)) {
@@ -360,7 +382,7 @@ function auditBlockers(data) {
     }
 
     for (const [name, blocker] of Object.entries(blockers)) {
-        if (!Object.hasOwn(WEIGHTS, name)) {
+        if (!Object.hasOwn(weights, name)) {
             throw new Error(`Unknown blocker metric: ${name}`);
         }
 
@@ -400,14 +422,14 @@ function completionCheck(name, input, recall, blocker) {
     return {...result, status: checked ? 'partial' : 'not_run', reason: input.explanation};
 }
 
-function auditCompletion(data, measurements, mode) {
+function auditCompletion(data, measurements, mode, weights) {
     if (!['full', 'short'].includes(mode)) {
         throw new Error('mode must be full or short');
     }
 
-    const blockers = auditBlockers(data);
+    const blockers = auditBlockers(data, weights);
     const checks = Object.fromEntries(
-        Object.keys(WEIGHTS).map((name) => [
+        Object.keys(weights).map((name) => [
             name,
             completionCheck(name, measurements[name], measurements['Recall@4000'], blockers[name]),
         ]),
@@ -430,6 +452,45 @@ function auditCompletion(data, measurements, mode) {
     return {mode, status, checks, remaining};
 }
 
+function addAnswerabilityMeasurement(measurements, weights, answerability, text) {
+    if (!Object.hasOwn(weights, 'DA')) {
+        return;
+    }
+
+    const {
+        value = null,
+        lower_bound = null,
+        upper_bound = null,
+        checked = 0,
+        eligible = 0,
+    } = answerability?.summary ?? {};
+    const explanation =
+        value === null
+            ? text('No scenario requirements were verified.', 'Нет проверенных требований сценариев.')
+            : text(
+                  `${checked}/${eligible} requirements checked across ${answerability.scenarios.length} scenarios. DA gives each scenario equal weight.`,
+                  `Проверено ${checked}/${eligible} требований в ${answerability.scenarios.length} сценариях. При расчёте DA все сценарии имеют одинаковый вес.`,
+              );
+
+    measurements.DA = {
+        status: value === null ? 'not_measured' : 'measured',
+        value,
+        lower_bound,
+        upper_bound,
+        checked,
+        eligible,
+        explanation,
+    };
+}
+
+function scoringWeights(version) {
+    if (!Object.hasOwn(SCORING_WEIGHTS, version)) {
+        throw new Error('Invalid DSQ scoring option.');
+    }
+
+    return SCORING_WEIGHTS[version];
+}
+
 function profileFields(profile, answerability) {
     if (!answerability) {
         return {profile};
@@ -446,18 +507,22 @@ export function prepareQuality(
     retrieval,
     evidenceLimit = 3,
     mode = data.audit?.mode ?? 'full',
+    scoringVersion = 'dqs-v3',
 ) {
     if (!Number.isInteger(evidenceLimit) || evidenceLimit < 1 || evidenceLimit > 100) {
         throw new Error('evidence-limit must be an integer between 1 and 100');
     }
 
     validatePresentation(data);
+    const weights = scoringWeights(scoringVersion);
 
     const reportLanguage = new Intl.Locale(data.audit?.report_language ?? 'en').language;
     const reportScope = data.audit?.report_scope ?? data.scope;
     const text = (english, russian) => (reportLanguage === 'ru' ? russian : english);
     const result = summarize(data, retrieval);
-    const answerability = measureAnswerability(data.scenarios, data.facts);
+    const answerability = measureAnswerability(data.scenarios, data.facts, {
+        legacy: scoringVersion === 'dqs-v2',
+    });
     const expected = data.facts.filter((row) => row.expected !== false);
     const verified = expected.filter((row) => row.status !== 'UNKNOWN');
     const conditions = expected.filter((row) => row.condition);
@@ -609,6 +674,8 @@ export function prepareQuality(
             : [],
     };
 
+    addAnswerabilityMeasurement(measurements, weights, answerability, text);
+
     const profile = buildReproducibility(data, measurements, result.retrieval?.protocol ?? null);
 
     return {
@@ -630,8 +697,8 @@ export function prepareQuality(
         ),
         measurements,
         recommendations: recommendationsFor(data),
-        assessment: mode === 'short' ? null : assessQuality(measurements),
-        completion: auditCompletion(data, measurements, mode),
+        assessment: mode === 'short' ? null : assessQuality(measurements, scoringVersion, weights),
+        completion: auditCompletion(data, measurements, mode, weights),
     };
 }
 
@@ -646,6 +713,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
                 baseline: {type: 'string', default: '.diplodoc-review/quality.json'},
                 recalibrate: {type: 'boolean'},
                 replay: {type: 'boolean'},
+                'scoring-version': {type: 'string'},
                 'evidence-limit': {type: 'string', default: '3'},
             },
         });
@@ -666,6 +734,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
                 retrieval,
                 Number(values['evidence-limit']),
                 values.mode,
+                values['scoring-version'] ?? (values.replay ? 'dqs-v2' : undefined),
             );
 
             if (result.assessment !== null && !values.replay && !result.profile.guarded) {

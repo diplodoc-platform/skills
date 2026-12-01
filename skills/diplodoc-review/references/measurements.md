@@ -17,6 +17,7 @@ acronym alone does not justify substituting another convenient measurement.
 | EPR, example execution success | Examples meeting the expected outcome / executed eligible examples | Actual executions, environment/version and expected behavior. Also give executed/eligible coverage; a small tested subset does not establish all examples work. |
 | LHR-T, technical link health | Valid targets/anchors / technically checked occurrences | Link inventory and actual resolution/check results for the relevant publication. Also give checked/discovered coverage. Distinguish broken, restricted, redirected and unchecked targets. |
 | LHR-S, semantic link relevance | Relevant targets / semantically checked applicable occurrences | Source promise, resolved target and actual content evidence; inaccessible or uninspected targets stay unknown. |
+| DA, documentation answerability | Mean fraction of fully answerable requirements per registered reader task | Fixed tasks and permitted routes, verified facts, task outcome and coverage. |
 
 These are operational choices, not retroactively established formulas for the
 research corpus. If a different definition is supplied, preserve it and state
@@ -45,21 +46,22 @@ or retrieval costs may legitimately change DSQ; inventory size alone does not.
 
 | Metric | Penalty |
 | --- | --- |
-| FCR | `20 × (1 − FCR)` |
+| FCR | `15 × (1 − FCR)` |
 | ERR | `20 × min(1, ERR / 0.20)` |
-| CCR | `15 × (1 − CCR)` |
+| CCR | `10 × (1 − CCR)` |
 | Correct-only Recall@4000 | `10 × (1 − Recall)` |
-| TTC | `10 × clamp((TTC − 1000) / 3000, 0, 1)` |
+| TTC | `5 × clamp((TTC − 1000) / 3000, 0, 1)` |
 | EPR | `10 × (1 − EPR)` |
 | LHR-T / LHR-S | `5 × (1 − technical)` / `10 × (1 − semantic)` |
+| DA | `15 × (1 − lower bound of DA)` |
 
 `DSQ=max(0,100−sum(penalties))`. Round the final score to two decimal places;
 keep raw ratios and penalties exact. Tiers use the unrounded value:
 S ≥95, A ≥85, B ≥70, C ≥55, D <55. There is one conservative score, not a range.
-For a rate with `n` successes, `d` checked and `e` eligible, use `n/e` for its
-penalty; for ERR use `(n+e-d)/e`. Thus only the unknown applicable portion gets
+For a count-based rate with `n` successes, `d` checked and `e` eligible, use
+`n/e` for its penalty. For ERR use `(n+e-d)/e`. Thus only the unknown applicable portion gets
 its maximum penalty. A wholly unmeasured applicable facet gets its full weight.
-TTC gets 10 when no median is available or unknown facts can change its eligible
+TTC gets 5 when no median is available or unknown facts can change its eligible
 population; otherwise use the observed conditional median. Preserve misses as
 censored and count them in Recall. Genuinely inapplicable facets get zero
 penalty, with no redistribution of weights. A complete inventory with no
@@ -70,11 +72,14 @@ retrieval with no correct or unverified facts makes Recall/TTC inapplicable.
 `measured_weight` counts facets with observed values; `complete_weight` counts
 facets whose applicable inventory has been checked, including N/A. Always give
 `dqs` (DSQ) and `tier` in full mode, alongside per-metric `completion` and
-checked/eligible counts. When FCR has no checked required facts, return null for
-both score and tier and retain measurements and findings. Measured FCR with zero
-correct facts still receives a score. A conservative penalty describes the
-treatment of uncertainty. Attempt every applicable check before accepting
-a blocker. Historical interval scores use a different policy; do not compare them directly.
+checked/eligible counts. When FCR or DA is unmeasured, both score and tier
+are null. Measured FCR or DA with zero fully
+correct results can still contribute to a score. Show the DA range and label
+DSQ and tier provisional when the audit is incomplete or blocked. DA coverage
+counts checked requirements across tasks. Its value gives every registered
+task equal weight, including unresolved tasks in the bounds.
+
+Compare score changes using the same calculation, scenario inventory and scope.
 Preserve raw counts, found/censored costs and evidence. Outputs remain
 self-reported and conditional on the frozen inventory and annotation accuracy.
 
