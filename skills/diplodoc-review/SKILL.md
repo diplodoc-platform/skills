@@ -59,8 +59,9 @@ comparing results; no other reference is required for routine measurement.
    enumerate the public interface in scope and freeze units/examples/links before
    labels; sizes vary by product. Capture real inputs with `sources.mjs`, and
    record per-check dependencies and origins. Check versions/dependencies first.
-   For full audits, freeze reader tasks, starting conditions and required results
-   before labeling. Map the requirements to facts as described in
+   For full audits, choose and justify task kinds that cover the audited
+   functionality. Freeze reader tasks, starting conditions and required results
+   before labeling. Map the requirements to facts using
    [scenarios.md](references/scenarios.md).
 2. **Verify and label once.** Record document/product evidence. Distinguish
    `CORRECT`, `MISSING`, `CONTRADICTED`, `AMBIGUOUS` and `UNKNOWN` using the
@@ -86,9 +87,11 @@ comparing results; no other reference is required for routine measurement.
    Recalibration is explicit and explained, never a workaround for a guard error.
 5. **Report compactly.** Give fractions, checked/eligible counts, scope, meaningful
    findings, DSQ/tier when available, and structured corrective recommendations.
-   Report per-task DA, checked/eligible counts, outcome and blockers. Show DA
-   bounds when requirements are unknown and label any DSQ from an incomplete
-   or blocked audit as provisional.
+   Report per-task DA, outcomes and blockers. Give both the number of tasks
+   with a determined outcome and the number of requirements checked across
+   registered routes. Show the DA bounds and the confirmed and uncertain
+   parts of its penalty. Label DSQ from an incomplete or blocked audit as
+   provisional.
    Distinguish unperformed checks,
    genuine blockers and inapplicable metrics. Execute helpers without reading
    their source unless debugging; retain the ledger for replay.

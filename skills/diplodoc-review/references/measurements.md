@@ -79,6 +79,16 @@ DSQ and tier provisional when the audit is incomplete or blocked. DA coverage
 counts checked requirements across tasks. Its value gives every registered
 task equal weight, including unresolved tasks in the bounds.
 
+Show the DA penalty using `assessment.metrics.DA.penalty_breakdown`:
+
+- Confirmed gaps are `15 × (1 − upper bound)`.
+- Uncertainty is the remainder of the penalty, `15 × (upper bound − lower bound)`.
+
+With DA bounds of 60–90%, the 6-point penalty consists of 1.5 points for
+confirmed gaps and 4.5 points for uncertainty. The total still uses the
+lower bound. Report task outcomes determined and requirements checked as
+separate counts.
+
 Compare score changes using the same calculation, scenario inventory and scope.
 Preserve raw counts, found/censored costs and evidence. Outputs remain
 self-reported and conditional on the frozen inventory and annotation accuracy.
