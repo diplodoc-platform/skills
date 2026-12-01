@@ -39,6 +39,25 @@ block the task. If the necessary product rule or procedure cannot be verified,
 use `UNKNOWN` and cite the missing evidence. Establish applicability when
 defining the scope, before checking for defects.
 
+## Select tasks across the audited functionality
+
+Identify the capabilities relevant to the declared audience and scope. Use
+product contracts, observed behavior and known reader goals to choose tasks.
+Consider these kinds when building the inventory:
+
+| Kind | Reader goal |
+| --- | --- |
+| `execution` | Complete an operation and verify its result |
+| `choice` | Select a valid method under stated conditions |
+| `diagnosis` | Identify the cause of a symptom or the next diagnostic check |
+| `behavior` | Predict what the product does in a stated situation |
+| `coordination` | Determine which roles, prerequisites or approvals a task requires |
+
+Select applicable kinds and explain which capabilities the chosen tasks cover
+and which remain outside the audit. Record this rationale in the ledger's
+`explanation`. Choose the number of tasks to fit the scope. Freeze the choice
+before labeling and reuse the inventory for comparisons.
+
 ## Ledger and replay
 
 Register the `scenarios` array in the audit ledger to calculate DSQ.
@@ -50,6 +69,7 @@ score or a ledger.
   "scenarios": [
     {
       "id": "safe-init",
+      "kind": "execution",
       "task": "Preview project creation and choose a safe output directory",
       "elements": [
         {
@@ -82,6 +102,9 @@ Include shared requirements in each route that needs them. Use unique route
 IDs and nonempty lists of existing element IDs. Every scenario element belongs
 to at least one route. Freeze all applicable routes before checking the
 documentation.
+
+Record the primary `kind` of each newly registered task. The field describes
+the task and does not change its weight. Saved scenarios can omit the field.
 
 Every scenario and requirement has at least one entry beneath it. Scenario IDs
 are unique across the ledger, and requirement IDs are unique within each
@@ -123,3 +146,10 @@ evidence still needed for unknown routes. For coverage, count every unique
 element once per task, including elements shared among routes. The coverage
 denominator describes the audit inventory, while the bounds describe the
 best available route for each task.
+
+Report the two counts independently. `determined_tasks / eligible_tasks`
+counts tasks with a confirmed answerable or blocked outcome. `checked /
+eligible` counts requirements with a determined result across all registered
+routes. A confirmed route can make a task answerable and give DA 100% while
+another registered route still needs checks. The audit completion reflects
+that outstanding work.

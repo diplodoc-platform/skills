@@ -2,6 +2,7 @@ import {compareText, ledgerHash, requireValue} from './measure.mjs';
 
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
 const byId = (first, second) => compareText(first.id, second.id);
+const scenarioKinds = new Set(['execution', 'choice', 'diagnosis', 'behavior', 'coordination']);
 
 function validateRows(rows, textKey, label) {
     requireValue(Array.isArray(rows) && rows.length > 0, `${label} must be a nonempty array`);
@@ -43,10 +44,20 @@ function normalizeRoutes(routes, elements, scenarioId) {
     return definitions.sort(byId);
 }
 
+function scenarioKindFields(id, kind, legacy) {
+    if (legacy || kind === undefined) {
+        return {};
+    }
+
+    requireValue(scenarioKinds.has(kind), `scenario ${id}: unknown scenario kind ${kind}`);
+
+    return {kind};
+}
+
 function normalizeScenarios(scenarios, facts, legacy) {
     validateRows(scenarios, 'task', 'scenarios');
 
-    return scenarios.map(({id, task, elements, routes}) => {
+    return scenarios.map(({id, task, elements, routes, kind}) => {
         validateRows(elements, 'requirement', `scenario ${id} elements`);
 
         const requirements = elements.map(({id: elementId, requirement, fact_ids: ids}) => {
@@ -66,6 +77,7 @@ function normalizeScenarios(scenarios, facts, legacy) {
             id,
             task,
             elements: requirements.sort(byId),
+            ...scenarioKindFields(id, kind, legacy),
             ...(!legacy && routes !== undefined ? {routes: normalizeRoutes(routes, elements, id)} : {}),
         };
     }).sort(byId);
@@ -190,6 +202,8 @@ function summarizeScenarios(scenarios) {
     return {
         checked,
         eligible,
+        determined_tasks: scenarios.filter(({status}) => status !== 'unknown').length,
+        eligible_tasks: scenarios.length,
         coverage: checked / eligible,
         value: checked > 0 ? lower_bound : null,
         lower_bound,

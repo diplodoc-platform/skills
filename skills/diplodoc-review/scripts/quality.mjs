@@ -168,6 +168,8 @@ function metricCounts(name, input, recall) {
         return {
             checked: input.checked,
             eligible: input.eligible,
+            determined_tasks: input.determined_tasks,
+            eligible_tasks: input.eligible_tasks,
             unknown: input.eligible - input.checked,
             lower_bound: input.lower_bound,
             upper_bound: input.upper_bound,
@@ -221,11 +223,14 @@ function assessMetric(name, input, recall, weight) {
     const value = metricValue(name, input);
     const counts = metricCounts(name, input, recall);
     let penalty = weight;
+    let penaltyBreakdown;
 
     if (input.status === 'not_applicable') {
         penalty = 0;
     } else if (name === 'DA') {
         penalty = weight * penaltyFraction(name, input.lower_bound ?? 0);
+        const confirmedGaps = weight * penaltyFraction(name, input.upper_bound ?? 1);
+        penaltyBreakdown = {confirmed_gaps: confirmedGaps, uncertainty: penalty - confirmedGaps};
     } else if (name === 'TTC') {
         if (value !== null && counts.unknown === 0) {
             penalty = weight * penaltyFraction(name, value);
@@ -242,6 +247,7 @@ function assessMetric(name, input, recall, weight) {
         ...counts,
         max_penalty: weight,
         penalty,
+        ...(penaltyBreakdown ? {penalty_breakdown: penaltyBreakdown} : {}),
         explanation: input.explanation,
     };
 }
@@ -463,13 +469,15 @@ function addAnswerabilityMeasurement(measurements, weights, answerability, text)
         upper_bound = null,
         checked = 0,
         eligible = 0,
+        determined_tasks = 0,
+        eligible_tasks = 0,
     } = answerability?.summary ?? {};
     const explanation =
-        value === null
-            ? text('No scenario requirements were verified.', 'Нет проверенных требований сценариев.')
+        eligible_tasks === 0
+            ? text('No reader tasks were registered.', 'Сценарии читателя не зарегистрированы.')
             : text(
-                  `${checked}/${eligible} requirements checked across ${answerability.scenarios.length} scenarios. DA gives each scenario equal weight.`,
-                  `Проверено ${checked}/${eligible} требований в ${answerability.scenarios.length} сценариях. При расчёте DA все сценарии имеют одинаковый вес.`,
+                  `Outcomes determined for ${determined_tasks}/${eligible_tasks} tasks. Checked ${checked}/${eligible} requirements across registered routes.`,
+                  `Вердикт установлен для ${determined_tasks}/${eligible_tasks} задач. Проверено ${checked}/${eligible} требований по зарегистрированным маршрутам.`,
               );
 
     measurements.DA = {
@@ -479,6 +487,8 @@ function addAnswerabilityMeasurement(measurements, weights, answerability, text)
         upper_bound,
         checked,
         eligible,
+        determined_tasks,
+        eligible_tasks,
         explanation,
     };
 }
