@@ -1,3 +1,4 @@
+import {claimDefinition, claimLocation, CURRENT_SCORING, usesClaimRegistry} from './claims.mjs';
 import {compareText, ledgerHash, normalizedUnit, roundScore} from './measure.mjs';
 import {SOURCE_GROUPS, requireValue, sourcePath, validateSnapshot} from './sources.mjs';
 
@@ -69,7 +70,7 @@ function makeCheck(kind, row, snapshot, definition, result) {
     let declared = dependencies(row, snapshot);
     let origin;
 
-    if (kind === 'link' || kind === 'example') {
+    if (kind === 'link' || kind === 'example' || kind === 'claim') {
         requireValue(
             row.origin,
             `${kind} ${row.id}: explicit source origin dependencies are required.`,
@@ -134,6 +135,7 @@ function measurementResult(name, row) {
         numerator: row.numerator,
         denominator: row.denominator,
         eligible: row.eligible,
+        ...(row.inventory_status ? {inventory_status: row.inventory_status, registered: row.registered} : {}),
     };
 }
 
@@ -143,30 +145,24 @@ function measurementResults(measurements) {
     );
 }
 
-export function buildReproducibility(data, measurements, protocol) {
+export function buildReproducibility(data, measurements, protocol, version = CURRENT_SCORING) {
     const legacy = {
         version: 'audit-profile-legacy',
         guarded: false,
         inventory_hash: ledgerHash({scope: data.scope, facts: data.facts.map(({id}) => id)}),
     };
 
-    return data.source_snapshot ? buildGuardedProfile(data, measurements, protocol) : legacy;
+    return data.source_snapshot ? buildGuardedProfile(data, measurements, protocol, version) : legacy;
 }
 
-function buildGuardedProfile(data, measurements, protocol) {
+function buildGuardedProfile(data, measurements, protocol, version) {
+    const current = usesClaimRegistry(version);
     const snapshot = validateSnapshot(data.source_snapshot);
     const documents = new Map(snapshot.documentation.map((row) => [row.path, row.sha256]));
     const corpus = [...(data.corpus ?? [])].sort(compareText);
 
     for (const path of corpus) {
         requireValue(documents.has(path), `Corpus file absent from source_snapshot: ${path}`);
-    }
-
-    for (const row of protocol?.files ?? []) {
-        requireValue(
-            documents.get(row.path) === row.sha256,
-            `Retrieval uses a different source file: ${row.path}`,
-        );
     }
 
     const checks = {};
@@ -193,10 +189,20 @@ function buildGuardedProfile(data, measurements, protocol) {
                 gold: [...(row.gold ?? [])].sort((a, b) =>
                     compareText(ledgerHash(a), ledgerHash(b)),
                 ),
-                claim_candidate:
-                    ['UNKNOWN', 'AMBIGUOUS'].includes(row.status) && row.documentation.length > 0,
+                ...(current ? {} : {claim_candidate:
+                    ['UNKNOWN', 'AMBIGUOUS'].includes(row.status) && row.documentation.length > 0}),
             },
         );
+    }
+
+    if (current) {
+        for (const row of data.claims ?? []) {
+            const origin = {documentation: [claimLocation(row.source).path]};
+            const dependencies = row.dependencies ?? {...origin, product: ['*'], external: ['*']};
+            checks['claim:' + row.id] = makeCheck(
+                'claim', {id: row.id, dependencies, origin}, snapshot, claimDefinition(row), {status: row.status},
+            );
+        }
     }
 
     for (const row of data.examples ?? []) {
@@ -244,7 +250,15 @@ function buildGuardedProfile(data, measurements, protocol) {
     });
 
     return {
-        version: 'audit-profile-v2',
+        version: current ? 'audit-profile-v3' : 'audit-profile-v2',
+        ...(current ? {
+            claim_registration: data.claim_registration ?? null,
+            claim_definitions_hash: ledgerHash(sorted((data.claims ?? []).map(claimDefinition))),
+            claim_inventory_hash: ledgerHash({
+                status: data.claim_inventory?.status ?? 'missing',
+                reviewed_sources: [...(data.claim_inventory?.reviewed_sources ?? [])].sort(compareText),
+            }),
+        } : {}),
         guarded: true,
         inventory_hash: inventoryHash,
         snapshot_hash: ledgerHash({inventory_hash: inventoryHash, sources: snapshot}),
@@ -287,9 +301,13 @@ export function checkBaseline(result, baseline) {
     validateSnapshot(previous.sources);
     const scoringVersion = result.assessment.scoring_version;
 
+    const savedScoring = baseline.assessment?.scoring_version;
+    // Early claim-based baselines recorded DQS under this label.
+    const formerLabel = savedScoring === 'dqs-v4' && previous.version === 'audit-profile-v3';
+
     requireValue(
-        baseline.assessment?.scoring_version === scoringVersion,
-        'DSQ calculation changed. Use --replay to reproduce an older calculation or --recalibrate to accept a new baseline.',
+        savedScoring === scoringVersion || (scoringVersion === CURRENT_SCORING && formerLabel),
+        'DQS calculation changed. Use --replay to reproduce an older calculation or --recalibrate to accept a new baseline.',
     );
     requireValue(
         previous.version === current.version && previous.inventory_hash === current.inventory_hash,
@@ -301,6 +319,11 @@ export function checkBaseline(result, baseline) {
             (scoringVersion === 'dqs-v2' && previous.scenario_hash === undefined),
         'Scenario inventory changed; reuse the saved requirements or explicitly --recalibrate.',
     );
+
+    requireValue(previous.claim_definitions_hash === current.claim_definitions_hash,
+        'Registered claim definitions changed; retain the comparison census or explicitly --recalibrate.');
+    requireValue(previous.claim_inventory_hash === current.claim_inventory_hash,
+        'Claim inventory coverage changed; explicitly --recalibrate after registering the revised population.');
 
     for (const group of SOURCE_GROUPS) {
         requireValue(
@@ -339,6 +362,12 @@ export function checkBaseline(result, baseline) {
     for (const key of new Set([...Object.keys(previous.checks), ...Object.keys(current.checks)])) {
         checkOne(key, previous.checks[key], current.checks[key], previous.sources, current.sources);
     }
+
+    requireValue(
+        previous.snapshot_hash !== current.snapshot_hash ||
+            previous.measurement_hash === current.measurement_hash,
+        'Identical sources changed the measurements or applicability; explicitly --recalibrate with evidence.',
+    );
 
     requireValue(
         result.assessment.dqs === null ||

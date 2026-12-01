@@ -3,7 +3,7 @@ name: diplodoc-review
 description: >
   Use when auditing technical documentation against product contracts, measuring
   FCR/ERR/CCR, retrieval Recall/TTC, EPR, technical/semantic LHR or scenario
-  answerability (DA), or assigning DSQ and a documentation tier. Also use for
+  answerability (DA), or assigning DQS and a documentation tier. Also use for
   a short qualitative content review.
   For YFM syntax, project configuration or build diagnostics alone, use the
   corresponding Diplodoc skill.
@@ -13,9 +13,9 @@ description: >
 
 Produce reproducible measurements over an explicit, bounded inventory.
 Keep verified product behavior, document claims, retrieval and execution
-observations separate. Metrics and DSQ describe that sample, not automatically
+observations separate. Metrics and DQS describe that sample, not automatically
 the whole project. Inventory size follows the product and scope; fixed metric
-weights apply to proportions, not the number of findings. Report **DSQ** with
+weights apply to proportions, not the number of findings. Report **DQS** with
 two decimal places.
 Use the same metric rules across products and select tasks and evidence for the
 audited audience and product scope.
@@ -29,10 +29,10 @@ unchanged. Localize existing evidence through the presentation fields described 
 
 ## Choose the audit
 
-Ask once, in the user's language: **Full analysis with all metrics and DSQ/tier
+Ask once, in the user's language: **Full analysis with all metrics and DQS/tier
 (default), or a short review?** Respect an explicit mode already selected.
 Wait for the choice when interaction is available; otherwise use full and state
-that default. Short mode gives prioritized qualitative findings without DSQ.
+that default. Short mode gives prioritized qualitative findings without DQS.
 Report length alone does not select short mode.
 
 In either mode, look for `doc-review.yaml` in the documentation root. If present
@@ -56,9 +56,12 @@ comparing results; no other reference is required for routine measurement.
 
 1. **Reuse or establish the project registry.** Inspect `.diplodoc-review/` first.
    Keep its units, questions and verified observations. On initial calibration,
-   enumerate the public interface in scope and freeze units/examples/links before
-   labels; sizes vary by product. Capture real inputs with `sources.mjs`, and
-   record per-check dependencies and origins. Check versions/dependencies first.
+   enumerate the public interface for FCR/CCR and independently read each
+   document in the declared text corpus for ERR. Capture the source snapshot.
+   Record each falsifiable written occurrence, including extra promises and
+   conflicting passages, with a stable ID and line range. Save the **unlabeled**
+   claim inventory and seal it with `scripts/claims.mjs register` before verifying
+   it against the product. Freeze fact units, examples, links and their inputs.
    For full audits, choose and justify task kinds that cover the audited
    functionality. Freeze reader tasks, starting conditions and required results
    before labeling. Map the requirements to facts using
@@ -76,7 +79,7 @@ comparing results; no other reference is required for routine measurement.
    diagnostics and compare source promises with target content for LHR-S.
    Missing queries or inventories are preparation work, not blockers.
 4. **Check completion.** Run `scripts/quality.mjs` for JSON and per-metric
-   completion. DSQ and tier require measured FCR and DA. Retain
+   completion. DQS and tier require measured FCR and DA. Retain
    measurements, findings and blockers with `dqs: null` and `tier: null` when
    either is unmeasured.
    Finish every `not_run`/`partial` check or record a concrete constraint with
@@ -86,11 +89,15 @@ comparing results; no other reference is required for routine measurement.
    facts remain defects. Preserve the baseline and update only affected checks.
    Recalibration is explicit and explained, never a workaround for a guard error.
 5. **Report compactly.** Give fractions, checked/eligible counts, scope, meaningful
-   findings, DSQ/tier when available, and structured corrective recommendations.
+   findings, DQS/tier when available, and structured corrective recommendations.
+   Give the observed ERR (contradicted/verified), claim inventory status, verified/
+   registered counts and unresolved occurrences. For a complete nonempty census,
+   give the ERR bounds and split the penalty into confirmed errors and uncertainty.
+   An open census has no population bounds and receives the full ERR penalty.
    Report per-task DA, outcomes and blockers. Give both the number of tasks
    with a determined outcome and the number of requirements checked across
    registered routes. Show the DA bounds and the confirmed and uncertain
-   parts of its penalty. Label DSQ from an incomplete or blocked audit as
+   parts of its penalty. Label DQS from an incomplete or blocked audit as
    provisional.
    Distinguish unperformed checks,
    genuine blockers and inapplicable metrics. Execute helpers without reading

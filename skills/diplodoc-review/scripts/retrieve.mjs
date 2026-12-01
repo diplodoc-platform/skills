@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import {createHash} from 'node:crypto';
-import {readFileSync, realpathSync} from 'node:fs';
+import {loadCorpus} from './corpus.mjs';
+import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {dirname, isAbsolute, relative, resolve} from 'node:path';
+import {dirname, resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
@@ -13,6 +13,7 @@ import {
     retrievalSummary,
     searchHash,
     validateLedger,
+    validateRetrievalFiles,
 } from './measure.mjs';
 
 const lexical = (text) =>
@@ -80,49 +81,6 @@ async function tokenizerFor(name, modulePath) {
         count: (text) => encoding.encode(text, [], []).length,
         description: `cl100k_base (js-tiktoken ${version})`,
     };
-}
-
-function loadCorpus(root, paths) {
-    requireValue(
-        Array.isArray(paths) && paths.length > 0,
-        'Provide a nonempty explicit corpus path list',
-    );
-
-    const base = realpathSync(root);
-    const seen = new Set();
-
-    return [...paths].sort().map((path) => {
-        requireValue(
-            typeof path === 'string' &&
-                path &&
-                !isAbsolute(path) &&
-                !path.includes('\\') &&
-                !path.split('/').includes('..'),
-            `Invalid corpus path: ${path}`,
-        );
-
-        const absolute = realpathSync(resolve(base, path));
-
-        requireValue(
-            !isAbsolute(relative(base, absolute)) && !relative(base, absolute).startsWith('..'),
-            `Corpus path leaves root: ${path}`,
-        );
-        requireValue(!seen.has(absolute), `Duplicate corpus path: ${path}`);
-        seen.add(absolute);
-
-        const raw = readFileSync(absolute);
-        const text = raw.toString('utf8').replace(/\r\n?/g, '\n');
-        const points = Array.from(text);
-        const starts = [0];
-
-        for (let index = 0; index < points.length; index++) {
-            if (points[index] === '\n') {
-                starts.push(index + 1);
-            }
-        }
-
-        return {path, text, points, starts, sha256: createHash('sha256').update(raw).digest('hex')};
-    });
 }
 
 function chunksFor(document, limit, count) {
@@ -260,6 +218,7 @@ export async function runRetrieval(root, input, options = {}) {
         options.tokenizerModule,
     );
     const corpus = loadCorpus(root, data.corpus);
+    validateRetrievalFiles(data, corpus);
     const documents = new Map(corpus.map((document) => [document.path, document]));
     const chunks = corpus.flatMap((document) => chunksFor(document, chunkTokens, tokenizer.count));
     const terms = chunks.map((chunk) => {

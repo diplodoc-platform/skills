@@ -60,7 +60,7 @@ before labeling and reuse the inventory for comparisons.
 
 ## Ledger and replay
 
-Register the `scenarios` array in the audit ledger to calculate DSQ.
+Register the `scenarios` array in the audit ledger to calculate DQS.
 In short reviews the same task and evidence rules work without a numeric
 score or a ledger.
 
@@ -134,10 +134,10 @@ already determines the requirement's status.
 For each route, its lower bound is fully answerable requirements divided by
 all its requirements. Its upper bound also includes its unknown requirements.
 For an alternative task, take the best lower and best upper bound across
-whole routes. For the DA used in DSQ, take the unweighted mean of the task
+whole routes. For the DA used in DQS, take the unweighted mean of the task
 bounds. A wholly unknown task contributes the interval `[0, 1]` to the mean.
 The DA value is null when no requirement across the registered tasks has been
-checked. Otherwise the DSQ uses the lower bound.
+checked. Otherwise the DQS uses the lower bound.
 
 A task is `answerable` if one complete route is confirmed. It is `blocked`
 if each route has a confirmed gap, or `unknown` if a remaining route depends

@@ -109,7 +109,7 @@ keyword presence is insufficient. A citation to another accessible page can
 cover a fact if it is actually available to the intended reader.
 
 **Written-claim verification:** inspect the claims the candidate actually makes,
-including claims outside the expected inventory. Classify them as `supported`,
+including claims outside the expected inventory. In full mode register these occurrences before verification as specified in quantitative-audit.md. For the qualitative review classify them as `supported`,
 `contradicted` or `unsupported`. A contradictory claim requires evidence that
 negates it in the same version and scope. Unsupported is not a synonym for
 false. Count the same defect once in a headline total when fact and claim

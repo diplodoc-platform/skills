@@ -16,13 +16,23 @@ has technical (LHR-T) and semantic (LHR-S) components; preserve both denominator
    exceptions and results. Cover the declared interface; a bounded sample needs
    an explicit selection rule and cannot silently replace it. Hidden flags are not required
    documentation. A flag name's presence establishes less than its behavior.
-3. Check the corresponding document statements. Use literal/schema assertions,
+3. Independently enumerate written assertions from the selected documentation
+   before checking which are correct. Extract out-of-inventory promises, table
+   cells and constraints in examples when they express product behavior. Save
+   the unlabeled claim census and its registration as described below.
+   Check the corresponding document statements. Use literal/schema assertions,
    existing tests or isolated product probes where appropriate. Record the
    semantic mapping separately from the machine evidence; do not convert an
    unconfirmed suspicion into a confirmed contradiction.
    A configuration snapshot proves stored values, not emitted behavior. Claims
    about rendered content or effective precedence need an output assertion or
    a complete downstream call path; name the input and observed result.
+   For generated API references, record whether the page and the evidence share
+   an OpenAPI/protobuf source. A matching schema verifies the declared wire
+   contract. Describe an SDK call as client behavior. For an assertion about
+   what a server accepts, returns or enforces, cite a matching implementation
+   path or a service observation under the registered conditions. Leave that
+   assertion UNKNOWN when the evidence establishes only the declaration.
    Before MISSING, search the declared corpus beyond the initial references;
    record the search terms and scope in the evidence. For CONTRADICTED, quote
    a proposition about the same subject and conditions: an unclear flag/effect
@@ -111,14 +121,16 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
 - `schema_version: 1`, `scope`: a nonempty description of the inspected sample.
   Full audits require a generated `source_snapshot`; `revisions` is diagnostic.
 - Optional `audit`: `{mode: "full"|"short", blockers: {"TTC": {reason, evidence}}}`.
-  Full is the default. Blocker keys are metric names from the DSQ table; cite an
+  Full is the default. Blocker keys are metric names from the DQS table; cite an
   attempted check, access restriction, version probe or explicit user constraint.
   A convenience choice such as "not requested" is not a blocker. Each affected
   metric needs its own entry; blockers do not remove unknowns from penalties.
 - `scenarios`: frozen reader tasks and requirements referring to fact IDs.
-  Required for a measured DSQ. Short and historical audits may omit
+  Required for a measured DQS. Short and historical audits may omit
   the inventory. [Scenario answerability](scenarios.md) defines the fields and
   the fixed rules used across documentation types.
+- `claim_inventory`, `claim_registration`, `claims`: the documentation census,
+  its frozen seal and the labeled occurrences for ERR. See below.
 - `facts`: normalized public-fact records. Required fields: `id`, `area`,
   `statement`, boolean `condition`, `status`, `product` source location,
   `documentation` location array, and `verification: {kind, evidence}`.
@@ -130,8 +142,8 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
 - `verification.kind`: `literal`, `schema`, `test`, `runtime` or `manual`.
   `evidence` states the actual assertion/result or manual verification basis.
   Evidence presence is validated; its semantic truth is the reviewer's job.
-- `expected` defaults to true. Use false for an additional documented claim
-  outside the required-fact inventory; it can affect ERR but not FCR/CCR.
+- `expected` defaults to true. Use false for an optional product fact
+  outside FCR/CCR. ERR uses a separate inventory of claims in the documentation.
 - Optional `problem_id` groups multiple manifestations; optional `recommendation`
   provides the corrective action. Keep stable fact granularity across versions.
 - Give findings an explicit `priority`: `critical`, `high`, `medium` or `low`,
@@ -162,7 +174,7 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
   Omitted semantic observations remain unknown, not successful. Examples may
   include `source`; an optional ledger `explanation` supplies the main conclusion.
 - Every actionable finding needs a concrete correction in the JSON, not only
-  the final prose. Facts/examples/links carry `recommendation` and `priority`. For other
+  the final prose. Facts/claims/examples/links carry `recommendation` and `priority`. For other
   findings add top-level `recommendations`: `{id, priority, sources: [location],
   problem, recommendation}`. IDs are stable; texts must explain the defect and
   concrete correction. The compact JSON retains up to 100 recommendations,
@@ -192,14 +204,80 @@ For example, a fact in the synthetic DocuBox fixture can be represented as:
 }
 ```
 
-This quantitative profile calculates FCR from verified **expected** facts,
-ERR from `CORRECT + CONTRADICTED` documented facts, and CCR from verified
-expected condition facts. Missing and ambiguous facts reduce coverage but are
-not confirmed erroneous claims. UNKNOWN is separate. Keep additional unsupported
-claims in the qualitative claim audit; absence of evidence is not contradiction.
-Fractions are primary; zero checked items give no observed rate, and N/A
-requires a complete inventory with no applicable items. The helpers report
-annotation kinds and checked/discovered coverage for EPR/LHR.
+FCR uses verified expected product facts and CCR uses verified expected
+condition facts. Missing and ambiguous required facts reduce those rates.
+
+### Register and verify documentation claims
+
+Use the selected source text as the sampling frame. Read every declared file
+and record independently checkable assertions using one row per atomic
+proposition at a source occurrence. Distinct passages about one product rule
+retain separate IDs and verdicts. Split independent rules on the same line.
+Exclude questions, headings alone and pure navigation. Record the extraction
+rule, files actually examined and material scope limitations in the inventory.
+A completeness declaration records the reviewer's census of this corpus.
+The helper can check its declared scope and source bytes, while a second
+reader or independent extraction is needed to detect overlooked statements.
+For example, a quoted contradiction in a fact check and a claim census declaring
+the same document assertion-free warrant rechecking the census against its text.
+Correct that inconsistency through a new registered inventory and retain the
+original evidence. Never create or remove a claim just by changing a fact citation.
+
+Save this draft **before product verification** (example abbreviated to one
+document). Add the generated ledger's `source_snapshot` to the actual draft.
+
+```json
+{
+  "scope": "DocuBox export guide",
+  "corpus": ["docs/guide.md"],
+  "claim_inventory": {
+    "status": "complete",
+    "reviewed_sources": ["docs/guide.md"],
+    "evidence": "Read the entire guide including tables and examples; registered each independently testable promise."
+  },
+  "claims": [
+    {"id": "export-1", "source": "docs/guide.md:3", "statement": "The default is NOVA.", "fact_id": "export-default"}
+  ]
+}
+```
+
+```sh
+node /path/to/diplodoc-review/scripts/claims.mjs register .diplodoc-review/claims-draft.json \
+  --root . > .diplodoc-review/claims-registration.json
+```
+
+Keep these two files and record their hashes in the run log before opening the
+product evidence. Copy the seal object as `ledger.claim_registration`, and
+copy the draft inventory/claims into the ledger. Add to **every** claim one
+`status` and `verification: {kind, evidence}`. Cite the source of the behavior
+and what it demonstrates; for unavailable evidence record the attempted check.
+Use the separate registration file as the original pin when scoring. The
+quality CLI uses `.diplodoc-review/claims-registration.json` by default if
+present or accepts `--claim-registration path/to/seal.json`.
+Use CORRECT or CONTRADICTED for a verified match or opposing rule in the same
+scope and conditions, UNKNOWN for insufficient evidence, and AMBIGUOUS for an
+indeterminate proposition. MISSING is a fact verdict. A missing `fact_id` is
+valid for extra promises. Each supplied `fact_id` must resolve. It is a
+cross-reference and contributes no verdict or citation to ERR.
+
+The text corpus is the explicit `corpus`, or all live documentation paths in the
+snapshot when it is omitted. In guarded mode every corpus path must have live
+bytes in the snapshot. The CLI checks reviewed file bytes and inclusive positive
+line ranges against `--root`. Use a nonempty corpus and list every corpus path
+in `reviewed_sources` for `complete`; additional renderer inputs remain outside
+the text sample. If review is incomplete, use `partial` even if an initial
+pass touched every file. An empty, complete inventory is admissible only after
+review of a real text corpus establishes that it contains no applicable claims.
+
+Report contradicted / (CORRECT + CONTRADICTED), the checked / registered count
+and unresolved claims. For a closed inventory with `e` occurrences, `d`
+verified and `n` contradicted, report the lower bound `n/e` and upper bound
+`(n + e − d) / e` when `e > 0`. DQS uses the upper bound. Four correct claims
+and one unknown give observed ERR 0/4, coverage 4/5 and bounds 0–20%.
+The full 20-point penalty then comes from uncertainty. A partial or absent census leaves total
+eligible and total unknown as JSON null, keeps any checked-sample observation,
+and receives the full 20-point penalty. Explicit closed empty gives N/A and no
+penalty. The source schema does not allow an unsealed claim list.
 
 ## Reproducible retrieval
 
@@ -282,6 +360,15 @@ in isolated fixtures with the pinned product. Exit=0 is insufficient. Do not run
 mutable document lines through a shell or inherit unnecessary secrets. Mark
 unavailable environments NOT_TESTABLE; give coverage and configuration differences.
 
+Freeze the reader's intended outcome for each API example before testing. If
+the example teaches how to read a supplied JSON payload, run the parser and
+assert the promised fields and values. For example, extracting the expected
+`items[0].code` can establish PASS for reading that object. If the example
+promises an authenticated GET returning the object, record the same parser
+result as a structural check; missing credentials make that execution
+NOT_TESTABLE. A captured unauthenticated 401 supports the corresponding
+error case. Preserve the registered objective and example inventory on replay.
+
 `links.mjs` reads an explicit manifest such as
 `{"pages":["ru/settings.html"],"base_url":"https://example.org/docs/"}`.
 Choose pages before inspecting findings. Give the actual publication root when
@@ -310,7 +397,7 @@ unavailable observations unknown; use N/A only when there is no applicable
 information promise. Do not invent observations merely to fill rates.
 
 `quality.mjs` emits scope/revisions, raw measurements/evidence, recommendations,
-profile hashes and one assessment. Unmeasured FCR or DA leaves DSQ and tier
+profile hashes and one assessment. Unmeasured FCR or DA leaves DQS and tier
 null.
 Recall is correct-only and TTC censors misses at 4000. Lexical diagnostics
 cannot provide BPE costs. Evidence defaults to three problem-first excerpts
@@ -319,12 +406,12 @@ the full ledger. Integration adapters consume
 `measurements`/`explanation`/`recommendations` and `profile.inventory_hash`.
 The helper makes no network calls. Valid inputs emit JSON even when unfinished:
 exit 3 means unfinished checks, 0 completed/explicitly blocked, 2 invalid input.
-Short mode emits no DSQ. Report blocked runs with remaining checks/evidence;
+Short mode emits no DQS. Report blocked runs with remaining checks/evidence;
 a concrete conservative score does not make a blocked audit complete.
 
 ## Compact output
 
-Give a scoped conclusion, metric table, DSQ/tier when available, up to five
+Give a scoped conclusion, metric table, DQS/tier when available, up to five
 prioritized problems with sources/corrections, and protocol/limitations. Include fractions,
 N/A reasons, found/censored TTC and checked/eligible coverage. Retain full
 evidence in artifacts or the replay appendix; reference helper versions/commands.

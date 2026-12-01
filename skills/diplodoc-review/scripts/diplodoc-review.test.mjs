@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
 
-import {prepareQuality} from './quality.mjs';
+import {registerClaims} from './claims.mjs';
+import {summarize} from './measure.mjs';
+import {checkBaseline, prepareQuality} from './quality.mjs';
+import {runRetrieval} from './retrieve.mjs';
+import {captureSnapshot} from './sources.mjs';
 
 function fact(id, status, expected = true) {
     return {
@@ -36,7 +43,7 @@ function report(facts, scenarios) {
         scenarios,
         examples: [],
         links: [],
-    });
+    }, undefined, 3, 'full', 'dqs-v3');
 }
 
 function assertClose(actual, expected) {
@@ -165,4 +172,130 @@ test('preserves selected scenario kinds and leaves the scoring of the requiremen
     assert.equal(result.answerability.scenarios[0].kind, 'execution');
     assert.equal(result.assessment.dqs, unclassified.assessment.dqs);
     assert.throws(() => report(facts, [{...task, kind: 'arbitrary'}]), /unknown scenario kind/i);
+});
+
+function frozenSearch(t) {
+    const root = mkdtempSync(join(tmpdir(), 'diplodoc-review-'));
+    t.after(() => rmSync(root, {recursive: true, force: true}));
+    const path = 'guide.md';
+    writeFileSync(join(root, path), 'The default color is blue.\n');
+    writeFileSync(join(root, 'contract.txt'), 'default=blue\n');
+    const ledger = {
+        schema_version: 1,
+        scope: 'Default color',
+        corpus: [path],
+        source_snapshot: captureSnapshot(
+            {documentation: [path], product: ['contract.txt']},
+            {documentation: root, product: root},
+        ),
+        facts: [{
+            ...fact('color', 'CORRECT'),
+            product: 'contract.txt:1',
+            documentation: ['guide.md:1'],
+            unit: {subject: 'color', property: 'default', when: {}},
+            query: 'What is the default color?',
+            gold: [{path, start_line: 1, end_line: 1}],
+        }],
+        scenarios: [scenario('read-default', ['color'])],
+    };
+    return {root, path, ledger, options: {tokenizer: 'unicode-words', budgets: [4000]}};
+}
+
+test('DQS reads the former baseline label and still guards the measurements', (t) => {
+    const {ledger} = frozenSearch(t);
+    const result = prepareQuality(ledger);
+    assert.equal(result.assessment.scoring_version, 'DQS');
+    assert.equal(summarize(ledger).scoring_version, 'DQS');
+
+    const saved = structuredClone(result);
+    saved.assessment.scoring_version = 'dqs-v4';
+    assert.doesNotThrow(() => checkBaseline(result, saved));
+    saved.profile.measurement_hash = 'f'.repeat(64);
+    assert.throws(() => checkBaseline(result, saved), /identical sources/i);
+    saved.assessment.scoring_version = 'dqs-v3';
+    assert.throws(() => checkBaseline(result, saved), /DQS calculation changed/);
+});
+
+test('ERR separates confirmed errors from uncertainty under the existing capped penalty', (t) => {
+    const {ledger, path, root} = frozenSearch(t);
+    function assess(counts, inventory = 'complete') {
+        const statuses = Object.entries(counts).flatMap(([status, count]) => Array(count).fill(status));
+        const draft = {
+            ...ledger,
+            claim_inventory: {status: inventory, reviewed_sources: [path], evidence: 'Test census'},
+            claims: statuses.map((_, i) => ({id: 'C' + i, source: path + ':1', statement: 'Claim ' + i})),
+        };
+        return prepareQuality({
+            ...draft,
+            claim_registration: registerClaims(draft, {root}),
+            claims: draft.claims.map((row, i) => ({
+                ...row, status: statuses[i], verification: {kind: 'manual', evidence: 'Fixture verdict'},
+            })),
+        }).assessment.metrics.ERR;
+    }
+
+    // One confirmed error and two unresolved claims per twenty occurrences, below the cap.
+    const mixed = assess({CORRECT: 17, CONTRADICTED: 1, UNKNOWN: 1, AMBIGUOUS: 1});
+    assert.equal(mixed.value, 1 / 18);
+    assert.deepEqual([mixed.lower_bound, mixed.upper_bound], [1 / 20, 3 / 20]);
+    assertClose(mixed.penalty_breakdown.confirmed_errors, 5);
+    assertClose(mixed.penalty_breakdown.uncertainty, 10);
+    assertClose(mixed.penalty, 15);
+
+    // Confirmed errors alone reach the cap. The uncertainty still widens the ERR bounds.
+    const capped = assess({CORRECT: 2, CONTRADICTED: 1, UNKNOWN: 2});
+    assert.deepEqual([capped.lower_bound, capped.upper_bound], [0.2, 0.6]);
+    assert.deepEqual(capped.penalty_breakdown, {confirmed_errors: 20, uncertainty: 0});
+
+    const allUnknown = assess({UNKNOWN: 1, AMBIGUOUS: 1});
+    assert.deepEqual([allUnknown.value, allUnknown.lower_bound, allUnknown.upper_bound], [null, 0, 1]);
+    assert.deepEqual(allUnknown.penalty_breakdown, {confirmed_errors: 0, uncertainty: 20});
+
+    const empty = assess({});
+    assert.equal(empty.status, 'not_applicable');
+    assert.deepEqual([empty.lower_bound, empty.upper_bound, empty.penalty], [null, null, 0]);
+
+    for (const open of [assess({CONTRADICTED: 1}, 'partial'), prepareQuality(ledger).assessment.metrics.ERR]) {
+        assert.deepEqual([open.lower_bound, open.upper_bound, open.penalty_breakdown, open.penalty],
+            [null, null, null, 20]);
+    }
+});
+
+test('guarded replay preserves the applicability of empty example and link inventories', (t) => {
+    const {ledger} = frozenSearch(t);
+    const legacy = (data) => prepareQuality(data, undefined, 3, 'full', 'dqs-v3');
+    const uncollected = legacy(ledger);
+    const completeInventory = legacy({...ledger, examples: [], links: []});
+
+    assert.deepEqual([uncollected.assessment.dqs, completeInventory.assessment.dqs], [60, 85]);
+    assert.doesNotThrow(() => checkBaseline(completeInventory, completeInventory));
+    assert.throws(() => checkBaseline(completeInventory, uncollected), /identical sources/i);
+    assert.throws(() => checkBaseline(uncollected, completeInventory), /identical sources/i);
+});
+
+test('retrieval detects a changed corpus file after the source snapshot', async (t) => {
+    const {root, path, ledger, options} = frozenSearch(t);
+    writeFileSync(join(root, path), 'The default color is red.\n');
+
+    await assert.rejects(runRetrieval(root, ledger, options), /different source file: guide.md/i);
+});
+
+test('measurement checks the frozen bytes when importing retrieval evidence', async (t) => {
+    const {root, ledger, options} = frozenSearch(t);
+    const retrieval = await runRetrieval(root, ledger, options);
+
+    assert.equal(summarize(ledger, retrieval).metrics['Recall@4000'].value, 1);
+    retrieval.protocol.files[0].sha256 = 'f'.repeat(64);
+    assert.throws(() => summarize(ledger, retrieval), /different source file: guide.md/i);
+});
+
+test('quality requires the complete file set of a guarded retrieval', async (t) => {
+    const {root, ledger, options} = frozenSearch(t);
+    const retrieval = await runRetrieval(root, ledger, options);
+    const [file] = retrieval.protocol.files;
+
+    for (const files of [undefined, [], [file, file]]) {
+        const incomplete = {...retrieval, protocol: {...retrieval.protocol, files}};
+        assert.throws(() => prepareQuality(ledger, incomplete), /retrieval file manifest/i);
+    }
 });
