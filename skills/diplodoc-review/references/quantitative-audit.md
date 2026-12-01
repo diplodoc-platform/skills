@@ -39,8 +39,10 @@ has technical (LHR-T) and semantic (LHR-S) components; preserve both denominator
    Preserve a false universal claim even if a narrower statement is correct.
 5. Calculate all facets: FCR/ERR/CCR, retrieval Recall/TTC, example EPR and
    technical/semantic LHR. Prepare questions/gold, execute safe example assertions
-   and inventory links before aggregation. Reuse native build diagnostics; a
-   warnings list alone is not a checked-link denominator.
+   and inventory links before aggregation. Assert the desired reader outcome
+   under the documented conditions, including any required files or state
+   carried between steps. Reuse native build diagnostics; a warnings list
+   alone is not a checked-link denominator.
 6. Run `quality.mjs` and finish its `completion.remaining` checks. The full audit
    is complete only when every phase is complete or explicitly inapplicable;
    remaining work with evidenced constraints is blocked. `not_run` and `partial`
@@ -113,6 +115,9 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
   attempted check, access restriction, version probe or explicit user constraint.
   A convenience choice such as "not requested" is not a blocker. Each affected
   metric needs its own entry; blockers do not remove unknowns from penalties.
+- Optional `scenarios`: frozen reader tasks and requirements referring to fact
+  IDs. [Scenario answerability](scenarios.md) defines the inventory and the
+  additional report fields.
 - `facts`: normalized public-fact records. Required fields: `id`, `area`,
   `statement`, boolean `condition`, `status`, `product` source location,
   `documentation` location array, and `verification: {kind, evidence}`.
@@ -136,6 +141,15 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
 - Optional `examples`: records with unique `id`, status `PASS`, `FAIL`,
   `NOT_TESTABLE` or `NOT_TESTED`; tested records need `evidence`, exclusions need
   `reason`. Count actual documentation examples, not arbitrary product tests.
+  New or rechecked examples should record `assertions` with unique
+  `{id, expected, observed}` records. Set expected values from the documented
+  outcome before running. Record observable results as JSON values, such as
+  the presence of the required output file after the last build:
+  `{"id":"export-present","expected":true,"observed":false}`.
+  Include exit status when relevant. `PASS` requires all recorded assertions
+  to match, and `FAIL` requires at least one mismatch. The helper checks this
+  agreement using the recorded values. Previously saved ledgers without
+  assertions can still be replayed.
 - Optional `links`: occurrence records with unique `id`, technical status
   `VALID`, `BROKEN`, `UNCHECKED` or `RESTRICTED`; checked records need `evidence`
   from the stock checker, exclusions need `reason`. Repeated hrefs at different

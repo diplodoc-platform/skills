@@ -234,6 +234,32 @@ function validateSemanticLink(row) {
     );
 }
 
+function validateExampleAssertions(row, tested) {
+    const label = `example ${row.id}`;
+
+    requireValue(tested, `${label}: only tested examples can have assertions`);
+    uniqueRows(row.assertions, `${label} assertions`);
+    requireValue(row.assertions.length > 0, `${label}: assertions must be nonempty`);
+
+    const failed = [];
+
+    for (const assertion of row.assertions) {
+        requireValue(
+            Object.hasOwn(assertion, 'expected') && Object.hasOwn(assertion, 'observed'),
+            `${label} assertion ${assertion.id}: expected and observed are required`,
+        );
+
+        if (!isDeepStrictEqual(assertion.expected, assertion.observed)) {
+            failed.push(assertion.id);
+        }
+    }
+
+    const status = failed.length > 0 ? 'FAIL' : 'PASS';
+    const details = failed.length > 0 ? ` (${failed.join(', ')})` : '';
+
+    requireValue(row.status === status, `${label}: assertions require ${status}${details}`);
+}
+
 function validateObservations(rows, name, known, measured) {
     uniqueRows(rows, name);
 
@@ -243,6 +269,10 @@ function validateObservations(rows, name, known, measured) {
             nonempty(measured.includes(row.status) ? row.evidence : row.reason),
             `${name} ${row.id}: evidence or exclusion reason is required`,
         );
+
+        if (name === 'examples' && row.assertions !== undefined) {
+            validateExampleAssertions(row, measured.includes(row.status));
+        }
 
         if (name === 'links' && row.semantic !== undefined) {
             validateSemanticLink(row);
@@ -365,7 +395,9 @@ export function summarize(input, retrieval) {
         requireValue(
             retrieval.search_sha256
                 ? retrieval.search_sha256 === searchHash(data)
-                : retrieval.ledger_sha256 === hash,
+                : retrieval.ledger_sha256 === hash ||
+                  (data.scenarios !== undefined &&
+                      retrieval.ledger_sha256 === ledgerHash({...data, scenarios: undefined})),
             'Retrieval evidence belongs to a different ledger/search input; rerun search after query, gold or corpus changes',
         );
     }

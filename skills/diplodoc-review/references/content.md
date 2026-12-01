@@ -24,6 +24,39 @@ conditions, units and modality. For examples, check every advertised runtime
 and explicitly suggested parameter/configuration edit. Report important
 untested areas; a style preference alone is optional.
 
+## Verify the reader's outcome
+
+Use this check for consequential reader tasks and examples in short and full
+reviews. Start from the documented prerequisites, then follow the actions in
+order to the result the reader needs. Check the first step where that result
+can diverge. For a procedure spanning several commands, carry forward files
+and state from preceding steps. A successful command can still produce the
+wrong artifact, discard a needed artifact, or finish without the promised state.
+
+- **Match the reader's conditions.** Check the target version, configuration,
+  permissions and publication variant. Trace the effective value through
+  defaults and overrides to the code that uses it. When a branch matters, check
+  the documented case and a nearby case that changes just that condition.
+  Use an existing behavioral assertion, a complete source trace, or an allowed
+  isolated probe. For a runnable example, assert the required output, location
+  or state after the relevant step.
+- **Check what the reader can establish.** Follow the reachable documentation,
+  including applicable includes and presets when they affect the published
+  instructions. Keep a working documented case distinct from a nearby broken
+  one. When the result depends on an external consumer, establish the producer's
+  result and identify the consumer behavior that still needs evidence.
+- **Verify the correction against the same task.** Trace the minimal change
+  through the failed step and any step that consumes its output. Check that the
+  correction preserves prerequisites and required results. Provide the exact
+  flag, setting, path or ordering for a verified correction. For an unresolved
+  correction, state what observation would verify it instead of promising it
+  works.
+
+When reporting findings, show the condition, failing action, observable
+consequence and evidence. If asked whether a procedure is usable, identify the
+step that blocks the intended outcome and briefly acknowledge the parts that
+work. Apply severity to the consequence for that reader.
+
 ## Build a justified fact inventory
 
 One required fact contains one independently assessable behavior, its relevant

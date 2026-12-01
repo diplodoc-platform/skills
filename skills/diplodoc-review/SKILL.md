@@ -15,7 +15,8 @@ Keep verified product behavior, document claims, retrieval and execution
 observations separate. Metrics and DSQ describe that sample, not automatically
 the whole project. Inventory size follows the product and scope; fixed metric
 weights apply to proportions, not the number of findings. Report the score as
-**DSQ**, without a version suffix; display the score with two decimal places.
+**DSQ**, without a version suffix; display the score with two decimal places. Use scenario answerability (DA) when the audit asks whether
+a reader can complete specific tasks using the documentation.
 
 Use the user's language for every human-readable report field, including scope,
 explanations, evidence descriptions, problems, corrections and blocker reasons.
@@ -56,11 +57,16 @@ comparing results; no other reference is required for routine measurement.
    enumerate the public interface in scope and freeze units/examples/links before
    labels; sizes vary by product. Capture real inputs with `sources.mjs`, and
    record per-check dependencies and origins. Check versions/dependencies first.
+   For a task-based audit, freeze reader tasks and their required information
+   before labeling. Map those requirements to facts as described in
+   [scenarios.md](references/scenarios.md).
 2. **Verify and label once.** Record document/product evidence. Distinguish
    `CORRECT`, `MISSING`, `CONTRADICTED`, `AMBIGUOUS` and `UNKNOWN` using the
    common criteria. Search the
    corpus before MISSING; contradiction needs a verified opposing rule in the
-   same scope. A stored setting alone does not establish emitted behavior.
+   same scope. For consequential tasks and examples, follow the
+   [reader outcome check](references/content.md#verify-the-readers-outcome),
+   including the effect of overrides and preceding actions.
 3. **Measure every facet.** Prepare fixed questions and gold ranges, then run
    `scripts/retrieve.mjs` once at 4000 BPE tokens. Check inventoried examples.
    Use `scripts/links.mjs` with built pages for the link denominator, reuse stock
@@ -77,6 +83,8 @@ comparing results; no other reference is required for routine measurement.
    Recalibration is explicit and explained, never a workaround for a guard error.
 5. **Report compactly.** Give fractions, checked/eligible counts, scope, meaningful
    findings, DSQ/tier when available, and structured corrective recommendations.
+   When scenarios are present, show DA and checked/eligible per task, including
+   the bounds when some requirements are unknown.
    Distinguish unperformed checks,
    genuine blockers and inapplicable metrics. Execute helpers without reading
    their source unless debugging; retain the ledger for replay.
@@ -97,7 +105,13 @@ For short mode or an explicitly qualitative request, follow
 **audience → two or three reader tasks → obstacles → evidence → minimal corrections** in
 [content.md](references/content.md). Do not add numerical measurements unless
 requested. Distinguish confirmed defects, evidence gaps, usability risks and
-optional edits; a clean page can have no findings.
+optional edits; a clean page can have no findings. Use the
+[reader outcome check](references/content.md#verify-the-readers-outcome) for
+consequential claims and proposed corrections. When the request supplies
+reader tasks or asks whether a task is doable, follow
+[scenarios.md](references/scenarios.md). For each required step, show what the
+reader can establish from the docs, what prevents completion, or what needs
+external evidence.
 
 Load only references needed for an unresolved question:
 
