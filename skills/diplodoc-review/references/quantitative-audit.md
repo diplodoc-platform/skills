@@ -37,8 +37,8 @@ has technical (LHR-T) and semantic (LHR-S) components; preserve both denominator
    one successful configuration does not establish all precedence rules. Check
    string/numeric limits and CLI/config conflicts when both forms are public.
    Preserve a false universal claim even if a narrower statement is correct.
-5. Calculate all facets: FCR/ERR/CCR, retrieval Recall/TTC, example EPR and
-   technical/semantic LHR. Prepare questions/gold, execute safe example assertions
+5. Calculate FCR/ERR/CCR, retrieval Recall/TTC, example EPR,
+   technical/semantic LHR and DA. Prepare questions/gold, execute safe example assertions
    and inventory links before aggregation. Assert the desired reader outcome
    under the documented conditions, including any required files or state
    carried between steps. Reuse native build diagnostics; a warnings list
@@ -115,9 +115,10 @@ Helpers use Node.js 18.19+ and never mutate/execute inputs. Give `measure.mjs` J
   attempted check, access restriction, version probe or explicit user constraint.
   A convenience choice such as "not requested" is not a blocker. Each affected
   metric needs its own entry; blockers do not remove unknowns from penalties.
-- Optional `scenarios`: frozen reader tasks and requirements referring to fact
-  IDs. [Scenario answerability](scenarios.md) defines the inventory and the
-  additional report fields.
+- `scenarios`: frozen reader tasks and requirements referring to fact IDs.
+  Required for a measured DSQ in `dqs-v3`. Short and historical audits may omit
+  the inventory. [Scenario answerability](scenarios.md) defines the fields and
+  the fixed rules used across documentation types.
 - `facts`: normalized public-fact records. Required fields: `id`, `area`,
   `statement`, boolean `condition`, `status`, `product` source location,
   `documentation` location array, and `verification: {kind, evidence}`.
@@ -309,7 +310,8 @@ unavailable observations unknown; use N/A only when there is no applicable
 information promise. Do not invent observations merely to fill rates.
 
 `quality.mjs` emits scope/revisions, raw measurements/evidence, recommendations,
-profile hashes and one assessment. Unmeasured FCR leaves DSQ and tier null.
+profile hashes and one assessment. Unmeasured FCR or DA leaves DSQ and tier
+null in `dqs-v3`.
 Recall is correct-only and TTC censors misses at 4000. Lexical diagnostics
 cannot provide BPE costs. Evidence defaults to three problem-first excerpts
 per metric, up to 2000 characters each. Adjust with `--evidence-limit` and retain

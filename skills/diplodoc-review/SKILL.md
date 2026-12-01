@@ -2,8 +2,9 @@
 name: diplodoc-review
 description: >
   Use when auditing technical documentation against product contracts, measuring
-  FCR/ERR/CCR, retrieval Recall/TTC, EPR or technical/semantic LHR, or assigning
-  DSQ and a documentation tier. Also use for a short qualitative content review.
+  FCR/ERR/CCR, retrieval Recall/TTC, EPR, technical/semantic LHR or scenario
+  answerability (DA), or assigning DSQ and a documentation tier. Also use for
+  a short qualitative content review.
   For YFM syntax, project configuration or build diagnostics alone, use the
   corresponding Diplodoc skill.
 ---
@@ -15,8 +16,9 @@ Keep verified product behavior, document claims, retrieval and execution
 observations separate. Metrics and DSQ describe that sample, not automatically
 the whole project. Inventory size follows the product and scope; fixed metric
 weights apply to proportions, not the number of findings. Report the score as
-**DSQ**, without a version suffix; display the score with two decimal places. Use scenario answerability (DA) when the audit asks whether
-a reader can complete specific tasks using the documentation.
+**DSQ**, without a version suffix. Display the score with two decimal places.
+Use the same metric rules across products and select tasks and evidence for the
+audited audience and product scope.
 
 Use the user's language for every human-readable report field, including scope,
 explanations, evidence descriptions, problems, corrections and blocker reasons.
@@ -57,8 +59,8 @@ comparing results; no other reference is required for routine measurement.
    enumerate the public interface in scope and freeze units/examples/links before
    labels; sizes vary by product. Capture real inputs with `sources.mjs`, and
    record per-check dependencies and origins. Check versions/dependencies first.
-   For a task-based audit, freeze reader tasks and their required information
-   before labeling. Map those requirements to facts as described in
+   For full audits, freeze reader tasks, starting conditions and required results
+   before labeling. Map the requirements to facts as described in
    [scenarios.md](references/scenarios.md).
 2. **Verify and label once.** Record document/product evidence. Distinguish
    `CORRECT`, `MISSING`, `CONTRADICTED`, `AMBIGUOUS` and `UNKNOWN` using the
@@ -73,8 +75,9 @@ comparing results; no other reference is required for routine measurement.
    diagnostics and compare source promises with target content for LHR-S.
    Missing queries or inventories are preparation work, not blockers.
 4. **Check completion.** Run `scripts/quality.mjs` for JSON and per-metric
-   completion. DSQ and tier require measured FCR. A report with unmeasured FCR
-   retains measurements, findings and blockers with `dqs: null` and `tier: null`.
+   completion. In `dqs-v3`, DSQ and tier require measured FCR and DA. Retain
+   measurements, findings and blockers with `dqs: null` and `tier: null` when
+   either is unmeasured. Use the saved scoring version for historical replay.
    Finish every `not_run`/`partial` check or record a concrete constraint with
    evidence in `audit.blockers`. Exit 3 means unfinished work. Unknown applicable
    items get maximum penalties. Use an empty example or link inventory only
@@ -83,8 +86,9 @@ comparing results; no other reference is required for routine measurement.
    Recalibration is explicit and explained, never a workaround for a guard error.
 5. **Report compactly.** Give fractions, checked/eligible counts, scope, meaningful
    findings, DSQ/tier when available, and structured corrective recommendations.
-   When scenarios are present, show DA and checked/eligible per task, including
-   the bounds when some requirements are unknown.
+   Report per-task DA, checked/eligible counts, outcome and blockers. Show DA
+   bounds when requirements are unknown and label any DSQ from an incomplete
+   or blocked audit as provisional.
    Distinguish unperformed checks,
    genuine blockers and inapplicable metrics. Execute helpers without reading
    their source unless debugging; retain the ledger for replay.

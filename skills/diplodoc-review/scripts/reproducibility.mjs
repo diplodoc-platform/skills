@@ -110,25 +110,36 @@ function method(protocol) {
     );
 }
 
+function measurementResult(name, row) {
+    if (name === 'TTC') {
+        return {
+            status: row.status,
+            tokenizer: row.tokenizer,
+            samples: sorted(row.samples.map((sample) => ({...sample, id: sample.fact_id}))),
+        };
+    }
+
+    if (name === 'DA') {
+        return {
+            status: row.status,
+            checked: row.checked,
+            eligible: row.eligible,
+            lower_bound: row.lower_bound,
+            upper_bound: row.upper_bound,
+        };
+    }
+
+    return {
+        status: row.status,
+        numerator: row.numerator,
+        denominator: row.denominator,
+        eligible: row.eligible,
+    };
+}
+
 function measurementResults(measurements) {
     return Object.fromEntries(
-        Object.entries(measurements).map(([name, row]) => [
-            name,
-            name === 'TTC'
-                ? {
-                      status: row.status,
-                      tokenizer: row.tokenizer,
-                      samples: sorted(
-                          row.samples.map((sample) => ({...sample, id: sample.fact_id})),
-                      ),
-                  }
-                : {
-                      status: row.status,
-                      numerator: row.numerator,
-                      denominator: row.denominator,
-                      eligible: row.eligible,
-                  },
-        ]),
+        Object.entries(measurements).map(([name, row]) => [name, measurementResult(name, row)]),
     );
 }
 
@@ -274,15 +285,20 @@ export function checkBaseline(result, baseline) {
     );
     validateSnapshot(current.sources);
     validateSnapshot(previous.sources);
+    const scoringVersion = result.assessment.scoring_version;
+
     requireValue(
-        baseline.assessment?.scoring_version === result.assessment.scoring_version &&
-            previous.version === current.version &&
-            previous.inventory_hash === current.inventory_hash,
+        baseline.assessment?.scoring_version === scoringVersion,
+        'DSQ scoring version changed; choose the saved --scoring-version or explicitly --recalibrate.',
+    );
+    requireValue(
+        previous.version === current.version && previous.inventory_hash === current.inventory_hash,
         'Audit profile changed; reuse the saved required units/queries or explicitly --recalibrate.',
     );
 
     requireValue(
-        previous.scenario_hash === undefined || previous.scenario_hash === current.scenario_hash,
+        previous.scenario_hash === current.scenario_hash ||
+            (scoringVersion === 'dqs-v2' && previous.scenario_hash === undefined),
         'Scenario inventory changed; reuse the saved requirements or explicitly --recalibrate.',
     );
 

@@ -1,14 +1,17 @@
 # Scenario answerability (DA)
 
-Use DA to measure whether a reader can get the information required to complete
-a task. FCR measures coverage of the scoped public product facts. A documented
-option may count for FCR while the reader still lacks a prerequisite, a
-destructive side effect, or a way to verify the result.
+DA measures whether documentation supplies the information needed for a
+specific reader task. In `dqs-v3`, DA gives each registered task equal weight
+and contributes up to 15 points of penalty. FCR measures coverage of the
+scoped public product facts.
 
 ## Define the task before looking for defects
 
 1. State the audience, starting conditions, desired result, document corpus and
-   product version. Use the user's scenario list when provided.
+   product version. Use the user's scenario list when provided. Derive tasks
+   from the audience's goals and independently scoped product capabilities.
+   Apply the same rules to an API request, a library call, a CLI procedure
+   or a sequence of actions in a user interface.
 2. List the minimum independently checkable requirements for each task.
    Consider what the reader must know before acting, how to act, which side
    effects or exceptions matter, and how to verify the result. Freeze the list
@@ -16,7 +19,9 @@ destructive side effect, or a way to verify the result.
 3. Link each requirement to the independently verified ledger facts needed to
    answer it. A requirement can depend on several facts, and the same fact may
    serve multiple tasks. Use product sources to establish the answer and the
-   declared document corpus to establish what the reader can learn. Record
+   declared document corpus to establish what the reader can learn. Use a
+   schema for the contract it defines, a test or execution for behavior, or a
+   recorded UI check for the specified platform and conditions. Record
    positive results and unknowns alongside defects.
 4. Choose evidence that distinguishes plausible interpretations. For instance,
    to check the scope of `yfm init --force`, trace what happens to an unrelated
@@ -27,15 +32,18 @@ destructive side effect, or a way to verify the result.
 A question about the current value in a reader's environment is different from a
 question about how to determine it. When the task needs the procedure, verify
 whether the docs explain the procedure and the interpretation of its result.
-When it needs the actual state and that state cannot be observed, record an
-`UNKNOWN` fact with `expected: false`, an empty `documentation` array, and the
-reason in `verification.evidence`. A missing required procedure can still be a
-defect. Include live state only when the task explicitly depends on it.
+When only the reader's live value or permissions are unavailable, record the
+external constraint separately and score the documented procedure for the
+declared audience. A missing required procedure or prerequisite can still
+block the task. If the necessary product rule or procedure cannot be verified,
+use `UNKNOWN` and cite the missing evidence. Establish applicability when
+defining the scope, before checking for defects.
 
 ## Ledger and replay
 
-Add an optional `scenarios` array to the audit ledger. In short reviews the
-same task and evidence rules work without a numeric score or a ledger.
+Register the `scenarios` array in the audit ledger for a full `dqs-v3` score.
+In short reviews the same task and evidence rules work without a numeric
+score or a ledger.
 
 ```json
 {
@@ -59,6 +67,21 @@ same task and evidence rules work without a numeric score or a ledger.
   ]
 }
 ```
+
+Without `routes`, all elements of the task form one required route. For
+interchangeable methods, add `routes` to that scenario, for example:
+
+```json
+"routes": [
+  {"id": "cli", "element_ids": ["access", "cli-command", "cli-result"]},
+  {"id": "ui", "element_ids": ["access", "ui-action", "ui-result"]}
+]
+```
+
+Include shared requirements in each route that needs them. Use unique route
+IDs and nonempty lists of existing element IDs. Every scenario element belongs
+to at least one route. Freeze all applicable routes before checking the
+documentation.
 
 Every scenario and requirement has at least one entry beneath it. Scenario IDs
 are unique across the ledger, and requirement IDs are unique within each
@@ -85,10 +108,18 @@ A blocker here is a fact labeled `MISSING`, `CONTRADICTED` or `AMBIGUOUS`.
 `unchecked_fact_ids` lists outstanding evidence even when a confirmed blocker
 already determines the requirement's status.
 
-For each task report fully answerable requirements divided by all registered
-requirements and the coverage (`checked / eligible`). Here `checked` counts
-requirements whose status could be determined. When all requirements are
-unknown, the DA value is null. When some are unknown, the DA value is the lower
-bound and the upper bound also counts unknown requirements as potentially
-answerable. The bounds apply to the frozen sample and express unresolved
-evidence. DSQ and its existing measurements retain their own denominators.
+For each route, its lower bound is fully answerable requirements divided by
+all its requirements. Its upper bound also includes its unknown requirements.
+For an alternative task, take the best lower and best upper bound across
+whole routes. For the DA used in DSQ, take the unweighted mean of the task
+bounds. A wholly unknown task contributes the interval `[0, 1]` to the mean.
+The DA value is null when no requirement across the registered tasks has been
+checked. Otherwise the DSQ uses the lower bound.
+
+A task is `answerable` if one complete route is confirmed. It is `blocked`
+if each route has a confirmed gap, or `unknown` if a remaining route depends
+on unknown requirements. Show blocking elements for failed routes and the
+evidence still needed for unknown routes. For coverage, count every unique
+element once per task, including elements shared among routes. The coverage
+denominator describes the audit inventory, while the bounds describe the
+best available route for each task.
