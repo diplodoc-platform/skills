@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
-import {requireValue} from './measure.mjs';
+import {compareText, requireValue} from './measure.mjs';
 
 export function loadCorpus(root, paths) {
     requireValue(
@@ -12,7 +12,7 @@ export function loadCorpus(root, paths) {
     const base = realpathSync(root);
     const seen = new Set();
 
-    return [...paths].sort().map((path) => {
+    return [...paths].sort(compareText).map((path) => {
         requireValue(
             typeof path === 'string' &&
                 path &&

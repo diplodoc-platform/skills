@@ -418,6 +418,38 @@ export function loadLedger(path) {
     return validateLedger(loadJson(path));
 }
 
+function summarizeClaimErrors(data, scoringVersion, current) {
+    if (current) {
+        validateClaims(data);
+    }
+
+    const claims = claimPopulation(data, scoringVersion);
+    const documented = claims.filter((row) => ['CORRECT', 'CONTRADICTED'].includes(row.status));
+    const contradicted = documented.filter((row) => row.status === 'CONTRADICTED').length;
+    const errorRate = ratio(contradicted, documented.length);
+    const inventoryStatus = data.claim_inventory?.status ?? 'missing';
+    const coverage = {
+        inventory_status: inventoryStatus,
+        checked: documented.length,
+        registered: claims.length,
+        eligible: inventoryStatus === 'complete' ? claims.length : null,
+        unresolved_registered: claims.length - documented.length,
+    };
+
+    if (current) {
+        const {eligible, unresolved_registered} = coverage;
+        Object.assign(errorRate, coverage, {
+            lower_bound: eligible > 0 ? contradicted / eligible : null,
+            upper_bound: eligible > 0 ? (contradicted + unresolved_registered) / eligible : null,
+        });
+        if (eligible === 0) {
+            errorRate.status = 'not_applicable';
+        }
+    }
+
+    return {errorRate, coverage};
+}
+
 export function summarize(input, retrieval, scoringVersion = CURRENT_SCORING) {
     const data = validateLedger(input);
     const hash = ledgerHash(data);
@@ -436,19 +468,7 @@ export function summarize(input, retrieval, scoringVersion = CURRENT_SCORING) {
     const verified = data.facts.filter((row) => row.status !== 'UNKNOWN');
     const expected = verified.filter((row) => row.expected !== false);
     const current = usesClaimRegistry(scoringVersion);
-    if (current) {
-        validateClaims(data);
-    }
-    const claims = claimPopulation(data, scoringVersion);
-    const documented = claims.filter((row) => ['CORRECT', 'CONTRADICTED'].includes(row.status));
-    const inventoryStatus = data.claim_inventory?.status ?? 'missing';
-    const claimCoverage = {
-        inventory_status: inventoryStatus,
-        checked: documented.length,
-        registered: claims.length,
-        eligible: inventoryStatus === 'complete' ? claims.length : null,
-        unresolved_registered: claims.length - documented.length,
-    };
+    const {errorRate, coverage: claimCoverage} = summarizeClaimErrors(data, scoringVersion, current);
     const conditions = expected.filter((row) => row.condition);
     const counts = Object.fromEntries(
         STATUSES.map((status) => [
@@ -471,10 +491,7 @@ export function summarize(input, retrieval, scoringVersion = CURRENT_SCORING) {
     );
     const metrics = {
         FCR: ratio(expected.filter((row) => row.status === 'CORRECT').length, expected.length),
-        ERR: ratio(
-            documented.filter((row) => row.status === 'CONTRADICTED').length,
-            documented.length,
-        ),
+        ERR: errorRate,
         CCR: ratio(conditions.filter((row) => row.status === 'CORRECT').length, conditions.length),
         EPR: ratio(tested.filter((row) => row.status === 'PASS').length, tested.length),
         LHR: ratio(checked.filter((row) => row.status === 'VALID').length, checked.length),
@@ -484,18 +501,6 @@ export function summarize(input, retrieval, scoringVersion = CURRENT_SCORING) {
             semantic.length,
         ),
     };
-
-    if (current) {
-        const {eligible, unresolved_registered} = claimCoverage;
-        const contradicted = metrics.ERR.numerator;
-        Object.assign(metrics.ERR, claimCoverage, {
-            lower_bound: eligible > 0 ? contradicted / eligible : null,
-            upper_bound: eligible > 0 ? (contradicted + unresolved_registered) / eligible : null,
-        });
-        if (eligible === 0) {
-            metrics.ERR.status = 'not_applicable';
-        }
-    }
 
     if (retrieval) {
         requireValue(

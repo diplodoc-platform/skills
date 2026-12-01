@@ -225,6 +225,25 @@ function metricValue(name, input) {
     return (costs[Math.floor((costs.length - 1) / 2)] + costs[Math.floor(costs.length / 2)]) / 2;
 }
 
+function assessClaimErrors(input, weight) {
+    if (input.status === 'not_applicable') {
+        return {penalty: 0, penaltyBreakdown: {confirmed_errors: 0, uncertainty: 0}};
+    }
+
+    if (input.upper_bound === null) {
+        // An open census has no population denominator for attributing the default charge.
+        return {penalty: weight, penaltyBreakdown: null};
+    }
+
+    const penalty = weight * penaltyFraction('ERR', input.upper_bound);
+    const confirmedErrors = weight * penaltyFraction('ERR', input.lower_bound);
+
+    return {
+        penalty,
+        penaltyBreakdown: {confirmed_errors: confirmedErrors, uncertainty: penalty - confirmedErrors},
+    };
+}
+
 function assessMetric(name, input, recall, weight) {
     const value = metricValue(name, input);
     const counts = metricCounts(name, input, recall);
@@ -232,17 +251,7 @@ function assessMetric(name, input, recall, weight) {
     let penaltyBreakdown;
 
     if (name === 'ERR' && input.inventory_status) {
-        if (input.status === 'not_applicable') {
-            penalty = 0;
-            penaltyBreakdown = {confirmed_errors: 0, uncertainty: 0};
-        } else if (input.upper_bound === null) {
-            // An open census has no population denominator for attributing the default charge.
-            penaltyBreakdown = null;
-        } else {
-            penalty = weight * penaltyFraction(name, input.upper_bound);
-            const confirmedErrors = weight * penaltyFraction(name, input.lower_bound);
-            penaltyBreakdown = {confirmed_errors: confirmedErrors, uncertainty: penalty - confirmedErrors};
-        }
+        ({penalty, penaltyBreakdown} = assessClaimErrors(input, weight));
     } else if (input.status === 'not_applicable') {
         penalty = 0;
     } else if (name === 'DA') {
@@ -532,6 +541,85 @@ function profileFields(profile, answerability) {
     };
 }
 
+function measureRetrieval(facts, retrieval, retrievalSummary, evidenceLimit, text) {
+    const correct = facts.filter((row) => row.status === 'CORRECT');
+    const retrievalEligible =
+        correct.length + facts.filter((row) => row.status === 'UNKNOWN').length;
+    const tokenizer = /^(cl100k_base|o200k_base)(?:\s|$)/.exec(
+        String(retrievalSummary?.protocol.tokenizer ?? ''),
+    )?.[1];
+    const supported = Boolean(tokenizer && retrievalSummary.correct_only_recall['4000']);
+    const searchReason = text(
+        'Correct-only retrieval at 4000 BPE tokens was not measured; run retrieve.mjs with --budgets 4000 and a supported tokenizer.',
+        'Поиск корректных фактов в пределах 4000 BPE-токенов не измерен; запустите retrieve.mjs с --budgets 4000 и поддерживаемым токенизатором.',
+    );
+    const costs = new Map((retrieval?.results ?? []).map((row) => [row.id, row.ttc]));
+    const samples = supported
+        ? correct.map((row) => ({
+              fact_id: row.id,
+              tokens:
+                  costs.get(row.id) !== null && costs.get(row.id) <= 4000
+                      ? costs.get(row.id)
+                      : null,
+          }))
+        : [];
+    const found = samples.filter(({tokens}) => tokens !== null).length;
+    const searchMetric = supported
+        ? retrievalSummary.correct_only_recall['4000']
+        : {numerator: 0, denominator: 0};
+
+    const recall = rate(
+        'Recall@4000',
+        searchMetric,
+        correct,
+        retrievalEligible,
+        evidenceLimit,
+        searchReason,
+        text,
+        supported && retrievalEligible === 0,
+    );
+
+    const retrievalEvidence = (row) => retrievalEvidenceFor(row, costs.get(row.id), text);
+
+    recall.evidence = supported
+        ? correct.slice(0, evidenceLimit).map(retrievalEvidence)
+        : [];
+
+    let costStatus = found ? 'measured' : 'not_measured';
+    let costExplanation = searchReason;
+
+    if (supported) {
+        costExplanation = text(
+            `${found}/${correct.length} verified correct facts found within 4000 tokens; ${retrievalEligible - correct.length} unverified facts may change the eligible population. Misses remain censored.`,
+            `Найдено ${found}/${correct.length} подтверждённых корректных фактов в пределах 4000 токенов; ещё ${retrievalEligible - correct.length} непроверенных фактов могут изменить применимую совокупность. Ненайденные факты учитываются как цензурированные наблюдения.`,
+        );
+    }
+
+    if (supported && retrievalEligible === 0) {
+        costStatus = 'not_applicable';
+        costExplanation = text(
+            'Completed retrieval has no correct or unverified facts eligible for correct-only TTC.',
+            'Поиск завершён: корректных или непроверенных фактов, применимых к TTC, нет.',
+        );
+    }
+
+    return {
+        'Recall@4000': recall,
+        TTC: {
+            status: costStatus,
+            samples,
+            tokenizer: tokenizer ?? 'cl100k_base',
+            explanation: costExplanation,
+            evidence: found
+                ? correct
+                      .filter((row) => costs.get(row.id) !== null && costs.get(row.id) <= 4000)
+                      .slice(0, evidenceLimit)
+                      .map(retrievalEvidence)
+                : [],
+        },
+    };
+}
+
 export function prepareQuality(
     data,
     retrieval,
@@ -641,79 +729,10 @@ export function prepareQuality(
         observed: excerpt(row.semantic.report?.observed ?? row.semantic.evidence),
     }));
 
-    const correct = data.facts.filter((row) => row.status === 'CORRECT');
-    const retrievalEligible =
-        correct.length + data.facts.filter((row) => row.status === 'UNKNOWN').length;
-    const tokenizer = /^(cl100k_base|o200k_base)(?:\s|$)/.exec(
-        String(result.retrieval?.protocol.tokenizer ?? ''),
-    )?.[1];
-    const supported = Boolean(tokenizer && result.retrieval.correct_only_recall['4000']);
-    const searchReason = text(
-        'Correct-only retrieval at 4000 BPE tokens was not measured; run retrieve.mjs with --budgets 4000 and a supported tokenizer.',
-        'Поиск корректных фактов в пределах 4000 BPE-токенов не измерен; запустите retrieve.mjs с --budgets 4000 и поддерживаемым токенизатором.',
+    Object.assign(
+        measurements,
+        measureRetrieval(data.facts, retrieval, result.retrieval, evidenceLimit, text),
     );
-    const costs = new Map((retrieval?.results ?? []).map((row) => [row.id, row.ttc]));
-    const samples = supported
-        ? correct.map((row) => ({
-              fact_id: row.id,
-              tokens:
-                  costs.get(row.id) !== null && costs.get(row.id) <= 4000
-                      ? costs.get(row.id)
-                      : null,
-          }))
-        : [];
-    const found = samples.filter(({tokens}) => tokens !== null).length;
-    const searchMetric = supported
-        ? result.retrieval.correct_only_recall['4000']
-        : {numerator: 0, denominator: 0};
-
-    measurements['Recall@4000'] = rate(
-        'Recall@4000',
-        searchMetric,
-        correct,
-        retrievalEligible,
-        evidenceLimit,
-        searchReason,
-        text,
-        supported && retrievalEligible === 0,
-    );
-
-    const retrievalEvidence = (row) => retrievalEvidenceFor(row, costs.get(row.id), text);
-
-    measurements['Recall@4000'].evidence = supported
-        ? correct.slice(0, evidenceLimit).map(retrievalEvidence)
-        : [];
-
-    let costStatus = found ? 'measured' : 'not_measured';
-    let costExplanation = searchReason;
-
-    if (supported) {
-        costExplanation = text(
-            `${found}/${correct.length} verified correct facts found within 4000 tokens; ${retrievalEligible - correct.length} unverified facts may change the eligible population. Misses remain censored.`,
-            `Найдено ${found}/${correct.length} подтверждённых корректных фактов в пределах 4000 токенов; ещё ${retrievalEligible - correct.length} непроверенных фактов могут изменить применимую совокупность. Ненайденные факты учитываются как цензурированные наблюдения.`,
-        );
-    }
-
-    if (supported && retrievalEligible === 0) {
-        costStatus = 'not_applicable';
-        costExplanation = text(
-            'Completed retrieval has no correct or unverified facts eligible for correct-only TTC.',
-            'Поиск завершён: корректных или непроверенных фактов, применимых к TTC, нет.',
-        );
-    }
-
-    measurements.TTC = {
-        status: costStatus,
-        samples,
-        tokenizer: tokenizer ?? 'cl100k_base',
-        explanation: costExplanation,
-        evidence: found
-            ? correct
-                  .filter((row) => costs.get(row.id) !== null && costs.get(row.id) <= 4000)
-                  .slice(0, evidenceLimit)
-                  .map(retrievalEvidence)
-            : [],
-    };
 
     addAnswerabilityMeasurement(measurements, weights, answerability, text);
 
