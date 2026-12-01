@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {prepareQuality} from '../skills/diplodoc-review/scripts/quality.mjs';
+import {prepareQuality} from './quality.mjs';
 
 function fact(id, status, expected = true) {
     return {
@@ -68,24 +68,48 @@ test('charges the existing conservative DA penalty and shows its two components'
     assertClose(dqs, 73);
 });
 
-test('one complete route determines the task while route coverage is still partial', () => {
-    const result = report(
-        [fact('cli', 'CORRECT'), fact('ui', 'UNKNOWN')],
-        [scenario('run', ['cli', 'ui'], {
-            routes: [route('command', 'cli'), route('interface', 'ui')],
-        })],
-    );
-    const [task] = result.answerability.scenarios;
-    const metric = result.assessment.metrics.DA;
+const alternativeRouteCases = [
+    {
+        name: 'one complete route determines the task while route coverage is still partial',
+        cliFact: 'CORRECT',
+        cliStatus: 'answerable',
+        taskStatus: 'answerable',
+        da: 1,
+        penalty: 0,
+        determined: 1,
+    },
+    {
+        name: 'a blocked route leaves the task unknown when another route remains unverified',
+        cliFact: 'MISSING',
+        cliStatus: 'blocked',
+        taskStatus: 'unknown',
+        da: 0,
+        penalty: 15,
+        determined: 0,
+    },
+];
 
-    assert.equal(task.status, 'answerable');
-    assert.equal(task.value, 1);
-    assert.equal(metric.penalty, 0);
-    assert.deepEqual(metric.penalty_breakdown, {confirmed_gaps: 0, uncertainty: 0});
-    assert.deepEqual([metric.determined_tasks, metric.eligible_tasks], [1, 1]);
-    assert.deepEqual([metric.checked, metric.eligible], [1, 2]);
-    assert.equal(result.completion.checks.DA.status, 'partial');
-});
+for (const expected of alternativeRouteCases) {
+    test(expected.name, () => {
+        const facts = [fact('cli', expected.cliFact), fact('ui', 'UNKNOWN')];
+        const routes = [route('command', 'cli'), route('interface', 'ui')];
+        const result = report(facts, [scenario('run', ['cli', 'ui'], {routes})]);
+        const [task] = result.answerability.scenarios;
+        const metric = result.assessment.metrics.DA;
+
+        assert.equal(task.status, expected.taskStatus);
+        assert.equal(task.value, expected.da);
+        assert.deepEqual(task.routes.map(({status}) => status), [expected.cliStatus, 'unknown']);
+        assert.equal(metric.penalty, expected.penalty);
+        assert.deepEqual(metric.penalty_breakdown, {
+            confirmed_gaps: 0,
+            uncertainty: expected.penalty,
+        });
+        assert.deepEqual([metric.determined_tasks, metric.eligible_tasks], [expected.determined, 1]);
+        assert.deepEqual([metric.checked, metric.eligible], [1, 2]);
+        assert.equal(result.completion.checks.DA.status, 'partial');
+    });
+}
 
 test('wholly unknown tasks keep the score and tier null', () => {
     const result = report(
@@ -130,22 +154,6 @@ test('keeps blocked, answerable and unknown tasks equally weighted', () => {
     assertClose(metric.upper_bound, 8 / 9);
     assertClose(metric.penalty_breakdown.confirmed_gaps, 15 / 9);
     assertClose(metric.penalty_breakdown.uncertainty, 60 / 9);
-});
-
-test('a blocked route leaves the task unknown when another route remains unverified', () => {
-    const result = report(
-        [fact('gap', 'MISSING'), fact('u', 'UNKNOWN')],
-        [scenario('run', ['gap', 'u'], {
-            routes: [route('command', 'gap'), route('interface', 'u')],
-        })],
-    );
-    const [task] = result.answerability.scenarios;
-    const metric = result.assessment.metrics.DA;
-
-    assert.equal(task.status, 'unknown');
-    assert.deepEqual(task.routes.map(({status}) => status), ['blocked', 'unknown']);
-    assert.deepEqual([metric.determined_tasks, metric.eligible_tasks], [0, 1]);
-    assert.deepEqual(metric.penalty_breakdown, {confirmed_gaps: 0, uncertainty: 15});
 });
 
 test('preserves selected scenario kinds and leaves the scoring of the requirements intact', () => {
